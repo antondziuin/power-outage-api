@@ -1,5 +1,7 @@
 # power-outage-api
 
+**English** | [Українська](README.uk.md)
+
 Standalone **Rust** HTTP, WebSocket, and MCP API server for Ukrainian power outage schedules, address-level outage lookups, client subscriptions, and remote headless-Chromium workers.
 
 ## Architecture
