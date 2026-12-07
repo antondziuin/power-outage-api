@@ -1,0 +1,50 @@
+[package]
+name = "integration-db-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "Rust port of `integration_db.py`: the integration storage (houses, journal, state feed, watches, references) over db.py's Database (bridged by rust-anything)"
+
+[lib]
+crate-type = ["rlib"]
+[dependencies]
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py39"] }
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
+rusqlite = { version = "0.37", features = ["bundled", "functions", "trace"] }
+indexmap = "2"
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
+log = "0.4"
+getrandom = "0.3"
+tokio = { version = "1", features = ["rt"] }
+zlib-rs = "0.6"
+address-model-rs = { path = "../address-model-rs", features = ["port-only"] }
+address-schedule-fallback-rs = { path = "../address-schedule-fallback-rs", features = ["port-only"] }
+address-state-codec-rs = { path = "../address-state-codec-rs", features = ["port-only"] }
+db-rs = { path = "../db-rs", features = ["port-only"] }
+feed-epoch-rs = { path = "../feed-epoch-rs", features = ["port-only"] }
+group-lookup-rs = { path = "../group-lookup-rs", features = ["port-only"] }
+journal-codec-rs = { path = "../journal-codec-rs", features = ["port-only"] }
+reference-candidates-rs = { path = "../reference-candidates-rs", features = ["port-only"] }
+schedule-fallback-rs = { path = "../schedule-fallback-rs", features = ["port-only"] }
+py-datetime = { path = "../py-datetime" }
+py-io = { path = "../py-io" }
+py-json = { path = "../py-json" }
+py-ops = { path = "../py-ops" }
+py-os = { path = "../py-os" }
+py-sqlite = { path = "../py-sqlite" }
+py-text = { path = "../py-text" }
+py-value = { path = "../py-value", features = ["bridge"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+
+[features]
+default = ["port-only"]
+port-only = []

@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Графіки відключень світла</title>
+<meta name="description" content="Графіки погодинних відключень електроенергії за даними постачальників: на сьогодні, на завтра й тижневий шаблон для кожної черги.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23f5d000'/%3E%3Cpath d='M18 5 8 18h6l-2 9 12-14h-7z' fill='%2311203e'/%3E%3C/svg%3E">
+<script src="theme.js?v=1"></script>
+<link rel="stylesheet" href="styles.css?v=8">
+</head>
+<body class="public-page">
+<header class="topbar">
+  <div class="wrap topbar__in">
+    <div class="brand">
+      <span class="brand__logo" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M18 3 6 18h7.5L11 29l15-17h-8.5z" fill="currentColor"/></svg></span>
+      <span class="brand__text">
+        <h1>Графіки відключень</h1>
+        <span class="brand__sub">
+          <span class="brand__dot is-load" id="liveDot" title="стан перевірки даних"></span>
+          <span class="brand__status" id="brandSub">завантаження…</span>
+          <span class="tick" id="tick"></span>
+        </span>
+      </span>
+    </div>
+    <div class="topbar__controls">
+      <label class="topbar__source">
+        <span class="visually-hidden">Регіон і постачальник</span>
+        <select id="sourceSelect" disabled><option>Завантаження джерел…</option></select>
+      </label>
+    </div>
+    <div class="topbar__end">
+      <button id="themeToggle" class="icon-btn theme-toggle" type="button" aria-label="Перемкнути тему">
+        <svg class="icon-moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 12.6A7 7 0 0 1 7.4 3.5a7 7 0 1 0 9.1 9.1Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        <svg class="icon-sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 1.8v2M10 16.2v2M1.8 10h2M16.2 10h2M4.2 4.2l1.4 1.4M14.4 14.4l1.4 1.4M4.2 15.8l1.4-1.4M14.4 5.6l1.4-1.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<nav class="tabs-bar" aria-label="Розділи">
+  <div class="wrap tabs">
+    <!-- У tablist — лише кнопки вкладок; посилання — поруч, поза ним. -->
+    <div class="tabs__list" id="tabs" role="tablist">
+      <button class="tab is-active" type="button" role="tab" id="tab-today" aria-controls="panel-today" aria-selected="true" data-tab="today">Сьогодні / завтра</button>
+      <button class="tab" type="button" role="tab" id="tab-week" aria-controls="panel-week" aria-selected="false" tabindex="-1" data-tab="week">Тижневий графік</button>
+    </div>
+    <span class="tabs__links">
+      <a id="sourceLink" class="tabs__link tabs__link--muted" target="_blank" rel="noopener noreferrer" hidden>Сайт постачальника ↗</a>
+    </span>
+  </div>
+</nav>
+
+<main class="wrap">
+  <noscript><p class="notice notice--page">Щоб переглянути графіки, увімкніть JavaScript у браузері.</p></noscript>
+
+  <!-- Сьогодні / завтра -->
+  <section class="panel is-active" data-panel="today" id="panel-today" role="tabpanel" aria-labelledby="tab-today">
+    <div class="panel__head">
+      <div>
+        <h2>Графік на сьогодні й завтра</h2>
+        <p class="panel__lead" id="todayLead">Оберіть свою чергу, щоб бачити найближчі відключення.</p>
+      </div>
+      <div class="panel__filters">
+        <div class="field-stack">
+          <label class="field">
+            <span>Черга</span>
+            <select id="todayGroup" disabled><option value="">—</option></select>
+          </label>
+          <p class="field-help" id="queueHelp" hidden>Не знаєте свою чергу? <a id="queueHelpLink" target="_blank" rel="noopener noreferrer">Дізнайтеся на сайті постачальника <span aria-hidden="true">↗</span></a></p>
+        </div>
+      </div>
+    </div>
+    <!-- Сервіс давно не отримує оновлень від постачальника: показує public.js. -->
+    <p class="alert alert--warn stale-note" id="todayStale" hidden></p>
+    <!-- Озвучується лише після дій користувача: aria-live перемикає public.js. -->
+    <div id="todaySummary" aria-live="off"></div>
+    <div id="queueState" class="queue-state" hidden></div>
+    <p class="empty-state is-loading" id="todayEmpty" role="status">Завантаження графіка…</p>
+    <div id="todayCards" class="cards"></div>
+    <div id="todayLegend" class="legend legend--below"></div>
+  </section>
+
+  <!-- Тижневий графік -->
+  <section class="panel" data-panel="week" id="panel-week" role="tabpanel" aria-labelledby="tab-week">
+    <div class="panel__head">
+      <div>
+        <h2>Тижневий графік</h2>
+        <p class="panel__lead">Шаблон постачальника на кожен день тижня.</p>
+      </div>
+      <div class="panel__filters">
+        <label class="field">
+          <span>Черга</span>
+          <select id="weekGroup" disabled><option value="">—</option></select>
+        </label>
+        <label class="field">
+          <span>День</span>
+          <select id="weekDay" disabled><option value="">—</option></select>
+        </label>
+      </div>
+    </div>
+    <p class="alert alert--warn stale-note" id="weekStale" hidden></p>
+    <div id="weekTable"><p class="empty-state is-loading">Завантаження графіка…</p></div>
+    <div id="weekLegend" class="legend legend--below"></div>
+  </section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="wrap site-footer__in">
+    <p class="site-footer__text">Неофіційний сервіс. Дані — з офіційних сайтів постачальників; сервіс перевіряє їх автоматично.</p>
+    <a class="site-footer__admin" href="admin.html">Вхід для адміністратора</a>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="common.js?v=4"></script>
+<script src="public.js?v=2"></script>
+</body>
+</html>

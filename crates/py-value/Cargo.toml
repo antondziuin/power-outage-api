@@ -1,0 +1,31 @@
+[package]
+name = "py-value"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "Python values from CPython's json decoder with dict order kept (json.loads, JSONDecoder.raw_decode), and their truthiness, str(), repr() and int(), shared by the unit crates"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+indexmap = "2"
+py-json = { path = "../py-json" }
+py-text = { path = "../py-text" }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "unbounded_depth"], optional = true }
+
+[features]
+# `bridge`: PyValue in the JSON encoding of the rust-anything bindings (src/bridge.rs).
+bridge = ["dep:serde_json"]
+
+[dev-dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"

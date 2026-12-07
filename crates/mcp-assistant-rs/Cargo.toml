@@ -1,0 +1,49 @@
+[package]
+name = "mcp-assistant-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+license.workspace = true
+description = "Rust port of `mcp_assistant.py` (the MCP assistant's read-only tools with a signed Telegram identity)"
+
+[lib]
+crate-type = ["rlib"]
+[dependencies]
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py39"] }
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+indexmap = "2"
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
+num-bigint = "0.4"
+hmac = "0.12"
+sha2 = "0.10"
+base64 = "0.22"
+log = "0.4"
+address-model-rs = { path = "../address-model-rs", features = ["port-only"] }
+address-state-view-rs = { path = "../address-state-view-rs", features = ["port-only"] }
+mcp-address-lookup-rs = { path = "../mcp-address-lookup-rs", features = ["port-only"] }
+mcp-building-stats-rs = { path = "../mcp-building-stats-rs", features = ["port-only"] }
+mcp-data-rs = { path = "../mcp-data-rs", features = ["port-only"] }
+operator-contacts-rs = { path = "../operator-contacts-rs", features = ["port-only"] }
+scraper-rs = { path = "../scraper-rs", features = ["port-only"] }
+sources-rs = { path = "../sources-rs", features = ["port-only"] }
+py-args = { path = "../py-args" }
+py-codecs = { path = "../py-codecs" }
+py-datetime = { path = "../py-datetime" }
+py-json = { path = "../py-json" }
+py-ops = { path = "../py-ops" }
+py-text = { path = "../py-text" }
+py-value = { path = "../py-value", features = ["bridge"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+
+[features]
+default = ["port-only"]
+port-only = []

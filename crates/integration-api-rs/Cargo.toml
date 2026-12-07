@@ -1,0 +1,57 @@
+[package]
+name = "integration-api-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "Rust port of the service integration routes (`create_integration_router`, app/integration_api.py; `create_grouped_integration_router`, app/grouped_integration_api.py; `create_integration_admin_router`, app/service_auth.py): each endpoint over the service authenticator, the address service and the integration store, the v2 journal SQL and its address cursor, for rust/app's core mode (routes plan slice R6; bridged by rust-anything for its harness export only)"
+
+[lib]
+crate-type = ["rlib"]
+[dependencies]
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py39"] }
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
+indexmap = "2"
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+address-service-rs = { path = "../address-service-rs", features = ["port-only"] }
+address-state-codec-rs = { path = "../address-state-codec-rs", features = ["port-only"] }
+address-state-view-rs = { path = "../address-state-view-rs", features = ["port-only"] }
+admin-auth-rs = { path = "../admin-auth-rs", features = ["port-only"] }
+config-rs = { path = "../config-rs", features = ["port-only"] }
+db-rs = { path = "../db-rs", features = ["port-only"] }
+grouped-schedules-rs = { path = "../grouped-schedules-rs", features = ["port-only"] }
+integration-db-rs = { path = "../integration-db-rs", features = ["port-only"] }
+notifications-rs = { path = "../notifications-rs", features = ["port-only"] }
+service-auth-rs = { path = "../service-auth-rs", features = ["port-only"] }
+sources-rs = { path = "../sources-rs", features = ["port-only"] }
+subscription-import-rs = { path = "../subscription-import-rs", features = ["port-only"] }
+fastapi-compat = { path = "../fastapi-compat" }
+py-case = { path = "../py-case" }
+py-codecs = { path = "../py-codecs" }
+py-ops = { path = "../py-ops" }
+py-text = { path = "../py-text" }
+py-value = { path = "../py-value", features = ["bridge"] }
+request-models = { path = "../request-models" }
+rusqlite = { version = "0.37", features = ["bundled"] }
+# The harness twin: a source service on a temporary database with scripted provider clients, the
+# address routes to subscribe and poll (harness/script.rs).
+address-api-rs = { path = "../address-api-rs", features = ["port-only"] }
+client-db-rs = { path = "../client-db-rs", features = ["port-only"] }
+group-lookup-rs = { path = "../group-lookup-rs", features = ["port-only"] }
+pydantic-compat = { path = "../pydantic-compat" }
+service-rs = { path = "../service-rs", features = ["port-only"] }
+starlette-compat = { path = "../starlette-compat" }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+
+[features]
+default = ["port-only"]
+port-only = []

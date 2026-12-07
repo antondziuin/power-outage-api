@@ -1,0 +1,48 @@
+[package]
+name = "core-runtime"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "Runtime pieces of rust/app's core mode (routes plan F4): the integration gzip layer, the SSE helper, Disconnect over hyper, tracked blocking work, PrivateRoute headers and the middleware order"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+bytes = "1"
+# Stock zlib through flate2's C backend (ADR-033 D2), built from libz-sys's bundled sources on
+# every host ("static"), so the gzip bytes do not depend on a system zlib.
+flate2 = { version = "1", default-features = false, features = ["zlib"] }
+libz-sys = { version = "1.1", default-features = false, features = ["static"] }
+http = "1"
+http-body = "1"
+http-body-util = "0.1"
+futures-core = "0.3"
+futures-util = { version = "0.3", default-features = false }
+pin-project-lite = "0.2"
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tower-layer = "0.3"
+tower-service = "0.3"
+# PrivateRoute's 422 and header merge live once, in fastapi-compat (routes plan C1).
+fastapi-compat = { path = "../fastapi-compat" }
+py-text = { path = "../py-text" }
+blocking-pool = { path = "../blocking-pool" }
+starlette-compat = { path = "../starlette-compat" }
+telegram-changes-rs = { path = "../telegram-changes-rs", features = ["port-only"] }
+
+[dev-dependencies]
+hyper = { version = "1.12", features = ["client", "http1", "server"] }
+hyper-util = { version = "0.1.20", features = ["service", "tokio"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+tokio = { version = "1", features = ["io-util", "net", "rt-multi-thread", "test-util"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"

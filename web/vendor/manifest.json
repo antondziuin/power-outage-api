@@ -1,0 +1,101 @@
+{
+  "description": "Pinned local API documentation assets. Package tarball integrity verified against npm registry metadata before reading the listed files. No npm install or lifecycle scripts are run. Assets are unmodified except for the documented single ReDoc branding URL replacement. Source maps are intentionally not shipped.",
+  "packages": [
+    {
+      "name": "swagger-ui-dist",
+      "version": "5.17.14",
+      "homepage": "https://github.com/swagger-api/swagger-ui#readme",
+      "repository": {
+        "url": "git+ssh://git@github.com/swagger-api/swagger-ui.git",
+        "type": "git"
+      },
+      "license": "Apache-2.0",
+      "metadata_url": "https://registry.npmjs.org/swagger-ui-dist/5.17.14",
+      "tarball_url": "https://registry.npmjs.org/swagger-ui-dist/-/swagger-ui-dist-5.17.14.tgz",
+      "tarball_integrity": "sha512-CVbSfaLpstV65OnSjbXfVd6Sta3q3F7Cj/yYuvHMp1P90LztOLs6PfUnKEVAeiIVQt9u2SaPwv0LiH/OyMjHRw==",
+      "tarball_sha256": "c57badf459aa6e65cc036b3862d0502a63f9a22546407ffcb0e64f85f816bb28",
+      "files": [
+        {
+          "path": "swagger-ui-5.17.14/LICENSE",
+          "archive_path": "package/LICENSE",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "size": 11358
+        },
+        {
+          "path": "swagger-ui-5.17.14/NOTICE",
+          "archive_path": "package/NOTICE",
+          "sha256": "0d20d1adef18aee3f40dd258172155521ce702ac445cb5f7b7d60ed32dad2fb2",
+          "size": 55
+        },
+        {
+          "path": "swagger-ui-5.17.14/swagger-ui-bundle.js",
+          "archive_path": "package/swagger-ui-bundle.js",
+          "sha256": "c2e4a9ef08144839ff47c14202063ecfe4e59e70a4e7154a26bd50d880c88ba1",
+          "size": 1452753
+        },
+        {
+          "path": "swagger-ui-5.17.14/swagger-ui.css",
+          "archive_path": "package/swagger-ui.css",
+          "sha256": "40170f0ee859d17f92131ba707329a88a070e4f66874d11365e9a77d232f6117",
+          "size": 152071
+        }
+      ]
+    },
+    {
+      "name": "redoc",
+      "version": "2.1.5",
+      "homepage": "https://github.com/Redocly/redoc#readme",
+      "repository": {
+        "url": "git://github.com/Redocly/redoc.git",
+        "type": "git"
+      },
+      "license": "MIT",
+      "metadata_url": "https://registry.npmjs.org/redoc/2.1.5",
+      "tarball_url": "https://registry.npmjs.org/redoc/-/redoc-2.1.5.tgz",
+      "tarball_integrity": "sha512-POSbVg+7WLf+/5/c6GWLxL7+9t2D+1WlZdLN0a6qaCQc+ih3XYzteRBkXEN5kjrYrRNjdspfxTZkDLN5WV3Tzg==",
+      "tarball_sha256": "37bf41c2d864aa515500d630137870c26a7876b601f746c36cecc45fdde3f2dd",
+      "files": [
+        {
+          "path": "redoc-2.1.5/LICENSE",
+          "archive_path": "package/LICENSE",
+          "sha256": "d3026d549cf68ab7355bcfa85877bf8f845b3334a7efbfdc63936432fb34ff0e",
+          "size": 1091
+        },
+        {
+          "path": "redoc-2.1.5/redoc.standalone.js",
+          "archive_path": "package/bundles/redoc.standalone.js",
+          "sha256": "46cef5ce2373b03273d39c2498074a89f6a4bc74fea923d83058b869ea7d48c9",
+          "size": 907617,
+          "upstream_sha256": "be5c3330c8c35b8fceb29a5b7552ad45bffc2fd9494fe2e1a82fa94179eb5f8f",
+          "upstream_size": 907625,
+          "modifications": [
+            {
+              "find": "https://cdn.redoc.ly/redoc/logo-mini.svg",
+              "replace": "vendor/redoc-2.1.5/logo-mini.svg",
+              "count": 1,
+              "reason": "Same-origin branding image; preserve offline rendering and avoid external requests from the administrator session."
+            }
+          ]
+        },
+        {
+          "path": "redoc-2.1.5/redoc.standalone.js.LICENSE.txt",
+          "archive_path": "package/bundles/redoc.standalone.js.LICENSE.txt",
+          "sha256": "94bcd70c7e09c9de1169e9ed3f0af61f22483dcecd364a7cd45f741247553a14",
+          "size": 2729
+        },
+        {
+          "path": "redoc-2.1.5/756674defce81e90acea.worker.js.LICENSE.txt",
+          "archive_path": "package/bundles/756674defce81e90acea.worker.js.LICENSE.txt",
+          "sha256": "a07d0d9d51f232d5a00c70ac382a5950303bcea4a845f8bd2b5e1bd9c31c0bcb",
+          "size": 1161
+        },
+        {
+          "path": "redoc-2.1.5/logo-mini.svg",
+          "source_url": "https://cdn.redoc.ly/redoc/logo-mini.svg",
+          "sha256": "1dab4315f8de2177b2b2726b29e84a26314c69cd27d692228947c0058793d5a7",
+          "size": 539
+        }
+      ]
+    }
+  ]
+}

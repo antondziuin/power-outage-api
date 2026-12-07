@@ -1,0 +1,29 @@
+[package]
+name = "proxy-hub-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "ProxyHub REST API client, usage reporter, fallback HTTP transport, and in-process loopback HTTP/CONNECT bridge for Chromium"
+
+[dependencies]
+base64 = "0.22"
+log = "0.4"
+net-guard = { path = "../net-guard" }
+proxy-rs = { path = "../proxy-rs", features = ["port-only"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["io-util", "net", "rt", "sync", "time"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"

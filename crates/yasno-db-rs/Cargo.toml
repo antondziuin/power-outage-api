@@ -1,0 +1,32 @@
+[package]
+name = "yasno-db-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "Rust port of `yasno_db.py`: the YASNO SQLite store of session meta, subscriptions and pushes (scaffold copied from a rust-anything bridge: bridge refuses a unit with no bridgeable export)"
+
+[lib]
+crate-type = ["rlib"]
+[dependencies]
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py39"] }
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
+rusqlite = { version = "0.37", features = ["bundled", "trace"] }
+indexmap = "2"
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
+db-rs = { path = "../db-rs", features = ["port-only"] }
+kd-db-rs = { path = "../kd-db-rs", features = ["port-only"] }
+py-value = { path = "../py-value", features = ["bridge"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+
+[features]
+default = ["port-only"]
+port-only = []

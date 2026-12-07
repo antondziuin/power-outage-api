@@ -1,0 +1,49 @@
+[package]
+name = "mcp-gateway-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "Rust port of the read-only MCP endpoint of app/mcp_server.py (`McpGateway._handle`: the stateless Streamable HTTP transport, JSON-RPC 2.0, the tools over the MCP readers) and of the MCP admin routes of app/mcp_auth.py (`create_mcp_admin_router`), for rust/app's core mode (routes plan slice R8; bridged by rust-anything for its harness export only)"
+
+[lib]
+crate-type = ["rlib"]
+[dependencies]
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py39"] }
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
+indexmap = "2"
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
+admin-auth-rs = { path = "../admin-auth-rs", features = ["port-only"] }
+mcp-address-lookup-rs = { path = "../mcp-address-lookup-rs", features = ["port-only"] }
+mcp-assistant-rs = { path = "../mcp-assistant-rs", features = ["port-only"] }
+mcp-building-stats-rs = { path = "../mcp-building-stats-rs", features = ["port-only"] }
+mcp-data-rs = { path = "../mcp-data-rs", features = ["port-only"] }
+mcp-store-rs = { path = "../mcp-store-rs", features = ["port-only"] }
+request-security-rs = { path = "../request-security-rs", features = ["port-only"] }
+sources-rs = { path = "../sources-rs", features = ["port-only"] }
+fastapi-compat = { path = "../fastapi-compat" }
+py-case = { path = "../py-case" }
+py-codecs = { path = "../py-codecs" }
+py-net = { path = "../py-net" }
+py-text = { path = "../py-text" }
+py-value = { path = "../py-value", features = ["bridge"] }
+pydantic-compat = { path = "../pydantic-compat" }
+request-models = { path = "../request-models" }
+starlette-compat = { path = "../starlette-compat" }
+# The harness twin: the power database and the store on a temporary folder (harness/script.rs).
+db-rs = { path = "../db-rs", features = ["port-only"] }
+notifications-rs = { path = "../notifications-rs", features = ["port-only"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+
+[features]
+default = ["port-only"]
+port-only = []

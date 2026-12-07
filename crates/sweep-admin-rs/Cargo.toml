@@ -1,0 +1,44 @@
+[package]
+name = "sweep-admin-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "Rust port of the street sweep admin routes (`create_admin_street_sweep_router`, app/admin_sweep_api.py:241-338): the endpoints over the address service's street sweep and Kyiv group sweep, and their response models, for rust/app's core mode (routes plan slice R3; bridged by rust-anything for its harness export only)"
+
+[lib]
+crate-type = ["rlib"]
+[dependencies]
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py39"] }
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
+indexmap = "2"
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+address-service-rs = { path = "../address-service-rs", features = ["port-only"] }
+kyiv-group-sweep-rs = { path = "../kyiv-group-sweep-rs", features = ["port-only"] }
+street-sweep-rs = { path = "../street-sweep-rs", features = ["port-only"] }
+# The response models (`response_model=SweepOverview` / `SweepSource`) as fastapi-compat writes them.
+fastapi-compat = { path = "../fastapi-compat" }
+py-value = { path = "../py-value", features = ["bridge"] }
+pydantic-compat = { path = "../pydantic-compat" }
+request-models = { path = "../request-models" }
+# The harness twin builds a source service on a temporary database (harness/script.rs).
+config-rs = { path = "../config-rs", features = ["port-only"] }
+db-rs = { path = "../db-rs", features = ["port-only"] }
+group-lookup-rs = { path = "../group-lookup-rs", features = ["port-only"] }
+py-datetime = { path = "../py-datetime" }
+service-rs = { path = "../service-rs", features = ["port-only"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+
+[features]
+default = ["port-only"]
+port-only = []

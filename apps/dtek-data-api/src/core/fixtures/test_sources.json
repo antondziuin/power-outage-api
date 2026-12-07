@@ -1,0 +1,57 @@
+[
+  {
+    "id": "dtek-kyiv",
+    "name": "Київ",
+    "provider": "ДТЕК",
+    "region": "kyiv",
+    "url": "https://www.dtek-kem.com.ua/ua/shutdowns",
+    "adapter": "dtek",
+    "enabled": true,
+    "poll_interval": null,
+    "fetcher": null
+  },
+  {
+    "id": "dtek-kyiv-oblast",
+    "name": "Київська область",
+    "provider": "ДТЕК",
+    "region": "kyiv-oblast",
+    "url": "https://www.dtek-krem.com.ua/ua/shutdowns",
+    "adapter": "dtek",
+    "enabled": true,
+    "poll_interval": null,
+    "fetcher": null
+  },
+  {
+    "id": "dtek-odesa",
+    "name": "Одеса та Одеська область",
+    "provider": "ДТЕК",
+    "region": "odesa",
+    "url": "https://www.dtek-oem.com.ua/ua/shutdowns",
+    "adapter": "dtek",
+    "enabled": false,
+    "poll_interval": null,
+    "fetcher": null
+  },
+  {
+    "id": "mykolaiv",
+    "name": "Миколаїв та Миколаївська область",
+    "provider": "Миколаївобленерго",
+    "region": "mykolaiv",
+    "url": "https://off.energy.mk.ua/",
+    "adapter": "mykolaiv",
+    "enabled": true,
+    "poll_interval": null,
+    "fetcher": "http"
+  },
+  {
+    "id": "oe-chernihiv",
+    "name": "Чернігівська область",
+    "provider": "Чернігівобленерго",
+    "region": "chernihiv",
+    "url": "https://raw.githubusercontent.com/yaroslav2901/OE_OUTAGE_DATA/main/data/Chernihivoblenergo.json",
+    "adapter": "oe_outage",
+    "enabled": true,
+    "poll_interval": null,
+    "fetcher": "http"
+  }
+]

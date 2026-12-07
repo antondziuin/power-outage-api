@@ -1,0 +1,47 @@
+[package]
+name = "fastapi-compat"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "FastAPI 0.135.2 / Starlette 1.0.0 request and response side the core mode copies: the app's route table, redirect_slashes, the 405 and 404 of the router, query and path parameters, the body reader of BodyLimitMiddleware and FastAPI's body parsing; JSONResponse, pydantic's dump_json and the response_model serializer, the error handlers and cookies"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+bytes = "1"
+http-body = "1"
+indexmap = "2"
+# main.py's 500 handler writes its log record through the application log (routes plan F3).
+logs-rs = { path = "../logs-rs", features = ["port-only"] }
+py-codecs = { path = "../py-codecs" }
+py-text = { path = "../py-text" }
+py-value = { path = "../py-value" }
+pydantic-compat = { path = "../pydantic-compat" }
+# BodyLimitMiddleware's limits, Content-Length check and byte count (app/request_security.py).
+request-security-rs = { path = "../request-security-rs", features = ["port-only"] }
+# pydantic-core's float form in dump_json (moved here from public-data-rs, routes plan F3).
+ryu = "1"
+# security_headers(route_path) of main.py's 422 and 500 answers.
+security-headers-rs = { path = "../security-headers-rs", features = ["port-only"] }
+starlette-compat = { path = "../starlette-compat" }
+tokio = { version = "1", features = ["time"] }
+
+[dev-dependencies]
+http-body-util = "0.1"
+# The UTC zone for logs-rs's format_record in tests/response.rs.
+jiff = { version = "0.2", default-features = false, features = ["std"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+# BootstrapRequest's validation, for the order test of BoundedBootstrapRoute (tests/bootstrap.rs).
+subscription-bootstrap-rs = { path = "../subscription-bootstrap-rs", features = ["port-only"] }
+tokio = { version = "1", features = ["macros", "rt", "test-util", "time"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"

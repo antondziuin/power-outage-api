@@ -1,0 +1,43 @@
+[package]
+name = "yasno-api-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "Rust port of the YASNO routes (`create_yasno_router`, app/yasno_api.py): each endpoint over the YASNO service, `_api_errors`, the browser callback's redirect and the push stream on core-runtime's SSE helper, for rust/app's core mode (routes plan slice R9; bridged by rust-anything for its harness export only)"
+
+[lib]
+crate-type = ["rlib"]
+[dependencies]
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py39"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
+bytes = "1"
+futures-core = "0.3"
+futures-util = { version = "0.3", default-features = false }
+indexmap = "2"
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+core-runtime = { path = "../core-runtime" }
+fastapi-compat = { path = "../fastapi-compat" }
+proxy-rs = { path = "../proxy-rs", features = ["port-only"] }
+starlette-compat = { path = "../starlette-compat" }
+yasno-client-rs = { path = "../yasno-client-rs", features = ["port-only"] }
+yasno-service-rs = { path = "../yasno-service-rs", features = ["port-only"] }
+py-text = { path = "../py-text" }
+py-value = { path = "../py-value", features = ["bridge"] }
+request-models = { path = "../request-models" }
+serde = "1"
+
+[dev-dependencies]
+serde = "1"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+
+[features]
+default = ["port-only"]
+port-only = []

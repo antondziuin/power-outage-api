@@ -1,0 +1,26 @@
+[package]
+name = "request-models"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "The pydantic request models of the original's routes (one module per app/ module), validated from Python values as pydantic 2.12 does, with model_dump"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+py-text = { path = "../py-text" }
+py-value = { path = "../py-value" }
+pydantic-compat = { path = "../pydantic-compat" }
+
+[dev-dependencies]
+py-json = { path = "../py-json" }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"

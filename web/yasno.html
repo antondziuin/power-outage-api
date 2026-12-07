@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YASNо · Графіки відключень</title>
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23e9c46a'/%3E%3Cpath d='M18 5 8 18h6l-2 9 12-14h-7z' fill='%2311203e'/%3E%3C/svg%3E">
+<script src="theme.js?v=1"></script>
+<link rel="stylesheet" href="styles.css?v=8">
+<link rel="stylesheet" href="client.css?v=2">
+<link rel="stylesheet" href="yasno.css?v=4">
+</head>
+<body class="ya-page">
+<header class="topbar">
+  <div class="wrap topbar__in">
+    <a class="brand" href="admin.html">
+      <span class="brand__logo" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M18 3 6 18h7.5L11 29l15-17h-8.5z" fill="currentColor"/></svg></span>
+      <span class="brand__text">
+        <span class="brand__title">YASNо</span>
+        <span class="brand__sub">Графіки відключень</span>
+      </span>
+    </a>
+    <div class="topbar__end">
+      <a class="btn btn--sm ya-back" href="admin.html" aria-label="До адмінки"><span aria-hidden="true">←</span><span class="ya-back-label">До адмінки</span></a>
+      <button id="adminLogout" class="btn btn--sm" type="button" title="Завершити сесію адміністратора">Вийти</button>
+      <button id="themeToggle" class="icon-btn theme-toggle" type="button" aria-label="Перемкнути тему">
+        <svg class="icon-moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 12.6A7 7 0 0 1 7.4 3.5a7 7 0 1 0 9.1 9.1Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        <svg class="icon-sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 1.8v2M10 16.2v2M1.8 10h2M16.2 10h2M4.2 4.2l1.4 1.4M14.4 14.4l1.4 1.4M4.2 15.8l1.4-1.4M14.4 5.6l1.4-1.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap ya-main">
+  <section class="client-hero">
+    <p class="eyebrow">YASNо</p>
+    <h1>Графіки відключення</h1>
+    <p class="client-lead">Війдіть у свій акаунт, додайте адресу та відстежуйте заплановані та актуальні відключення в одному місці.</p>
+  </section>
+
+  <div class="client-layout ya-layout">
+    <section class="card client-form ya-account" id="authCard" aria-labelledby="yaAccountTitle">
+      <div class="ya-card__head">
+        <div>
+          <h2 class="ya-card__title" id="yaAccountTitle">Акаунт YASNо</h2>
+          <p class="ya-card__description">Авторизація та стан підключення</p>
+        </div>
+        <span class="ya-pill" id="yaAuthPill">завантаження…</span>
+      </div>
+      <div class="ya-account__body">
+        <dl class="ya-status" id="yaStatus" aria-live="polite"></dl>
+        <div class="ya-account__controls">
+          <form id="yaAuthForm" novalidate>
+            <div class="ya-auth-row" id="yaLoginRow">
+              <button id="yaLogin" class="btn btn--primary" type="submit" title="Залогінуватися в YASNо">Війти в YASNо</button>
+            </div>
+            <p class="ya-auth-hint" id="yaLoginHint">Авторизація через YASNо (MSAL). Після входу ви повернетеся на цю сторінку.</p>
+            <p class="ya-auth-error" id="yaLoginError" role="alert" hidden></p>
+          </form>
+          <div class="ya-auth-row" id="yaLogoutRow" hidden>
+            <button id="yaLogout" class="btn btn--ghost" type="button">Вийти з акаунта YASNо</button>
+          </div>
+          <fieldset class="ya-notifications" id="yaNotifications" hidden>
+            <legend>Сповіщення для всіх адрес акаунта</legend>
+            <label class="check"><input id="yaNotifyEnabled" type="checkbox" disabled> Сповіщення про відключення</label>
+            <label class="check"><input id="yaNotifyAtNight" type="checkbox" disabled> Надсилати вночі</label>
+            <p id="yaNotificationsStatus" class="client-status" role="status" hidden></p>
+          </fieldset>
+          <p id="yaAuthStatus" class="client-status" role="status" hidden></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card client-form ya-search" id="yaSearchCard" aria-labelledby="yaSearchTitle" hidden>
+      <div class="ya-card__head">
+        <div>
+          <h2 class="ya-card__title" id="yaSearchTitle">Додати адресу YASNо</h2>
+          <p class="ya-card__description">Оберіть регіон, оператора мережі та адресу для моніторингу відключень</p>
+        </div>
+      </div>
+      <form id="yaSearchForm" novalidate>
+        <ol class="client-steps">
+          <li class="client-step">
+            <label class="field">
+              <span class="client-step__label"><span class="client-step__num" aria-hidden="true"></span>Регіон</span>
+              <select id="yaRegion" class="input" disabled></select>
+            </label>
+          </li>
+          <li class="client-step">
+            <label class="field">
+              <span class="client-step__label"><span class="client-step__num" aria-hidden="true"></span>Оператор мережі</span>
+              <select id="yaDso" class="input" disabled></select>
+            </label>
+          </li>
+          <li class="client-step">
+            <label class="field">
+              <span class="client-step__label"><span class="client-step__num" aria-hidden="true"></span>Місто / село</span>
+              <input id="yaCityQuery" class="input" placeholder="Напр., Київ" maxlength="150" autocomplete="off" disabled>
+            </label>
+            <select id="yaCity" class="input ya-found" aria-label="Оберіть місто або село" hidden disabled></select>
+          </li>
+          <li class="client-step">
+            <label class="field">
+              <span class="client-step__label"><span class="client-step__num" aria-hidden="true"></span>Вулиця / дорога</span>
+              <input id="yaStreetQuery" class="input" placeholder="Напр., Шевченка" maxlength="150" autocomplete="off" disabled>
+            </label>
+            <select id="yaStreet" class="input ya-found" aria-label="Оберіть вулицю" hidden disabled></select>
+          </li>
+          <li class="client-step">
+            <label class="field">
+              <span class="client-step__label"><span class="client-step__num" aria-hidden="true"></span>Будинок</span>
+              <input id="yaHouseQuery" class="input" placeholder="Напр., 15 або 15а" maxlength="10" autocomplete="off" disabled>
+            </label>
+            <select id="yaHouse" class="input ya-found" aria-label="Оберіть будинок" hidden disabled></select>
+          </li>
+          <li class="client-step">
+            <label class="field">
+              <span class="client-step__label"><span class="client-step__num" aria-hidden="true"></span>Власна назва (необов'язково)</span>
+              <input id="yaLabel" class="input" placeholder="Напр., дім" maxlength="120" autocomplete="off">
+            </label>
+          </li>
+        </ol>
+        <div class="client-form__footer">
+          <button id="yaAdd" class="btn btn--primary" type="submit" disabled>Додати підписку</button>
+          <p class="client-note">Оберіть регіон та оператора мережі. Натисніть Enter у полі пошуку для списку міст, вулиць або будинків; запит допоможе звузити список. Для доданої адреси моніторинг відключень вмикається автоматично.</p>
+        </div>
+      </form>
+      <p id="yaSearchStatus" class="client-status" role="status" hidden></p>
+    </section>
+  </div>
+
+  <div class="ya-sections">
+    <section class="card client-section ya-panel" id="yaSubsSection" aria-labelledby="yaSubsTitle" hidden>
+      <div class="client-section__head ya-panel__head">
+        <div class="ya-panel__title">
+          <h3 id="yaSubsTitle">Мої адреси</h3>
+          <p class="ya-card__description">Моніторинг відключень за адресами</p>
+        </div>
+        <button id="yaSubsReload" class="btn btn--sm" type="button">Оновити список</button>
+      </div>
+      <p class="muted ya-empty ya-sub-empty" id="yaSubsEmpty" hidden>Поки немає адрес. Додайте першу адресу у формі вище.</p>
+      <ul class="ya-subs" id="yaSubsList"></ul>
+    </section>
+
+    <div class="ya-outage-blocks">
+      <section class="card client-section ya-panel" id="yaOutagesSection" aria-labelledby="yaOutagesTitle" hidden>
+        <div class="client-section__head ya-panel__head">
+          <div class="ya-panel__title">
+            <h3 id="yaOutagesTitle">Відключення обраних адрес</h3>
+            <p class="ya-card__description">Заплановані (2 дні) та актуальні</p>
+          </div>
+          <button id="yaOutagesReload" class="btn btn--sm" type="button">Оновити</button>
+        </div>
+        <p id="yaOutagesStatus" class="client-status" role="status" hidden></p>
+        <p class="muted ya-empty" id="yaOutagesEmpty" hidden>Немає відключень для доданих адрес.</p>
+        <ul class="ya-outages" id="yaOutagesList" hidden></ul>
+      </section>
+
+      <section class="card client-section ya-panel ya-pushes-section" aria-labelledby="yaPushesTitle">
+        <div class="client-section__head ya-panel__head">
+          <div class="ya-panel__title">
+            <h3 id="yaPushesTitle">Історія сповіщень</h3>
+            <p class="ya-card__description">Нові повідомлення з'являються тут автоматично</p>
+          </div>
+          <span class="ya-live" id="yaLive"><span class="status-dot" aria-hidden="true"></span><span id="yaLiveText">з'єднання…</span></span>
+        </div>
+        <p class="muted ya-empty" id="yaPushesEmpty" hidden>Ще немає сповіщень. Коли надійде перше повідомлення, воно збережеться в цій історії.</p>
+        <p id="yaPushesStatus" class="client-status" role="status" hidden></p>
+        <ul class="ya-pushes" id="yaPushes"></ul>
+      </section>
+    </div>
+  </div>
+</main>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="common.js?v=4"></script>
+<script src="yasno.js?v=4"></script>
+</body>
+</html>

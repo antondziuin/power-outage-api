@@ -1,0 +1,200 @@
+[
+  {
+    "id": "dtek-kyiv",
+    "name": "Київ",
+    "provider": "ДТЕК",
+    "region": "kyiv",
+    "url": "https://www.dtek-kem.com.ua/ua/shutdowns",
+    "adapter": "dtek",
+    "enabled": true,
+    "poll_interval": null,
+    "fetcher": null
+  },
+  {
+    "id": "dtek-kyiv-oblast",
+    "name": "Київська область",
+    "provider": "ДТЕК",
+    "region": "kyiv-oblast",
+    "url": "https://www.dtek-krem.com.ua/ua/shutdowns",
+    "adapter": "dtek",
+    "enabled": true,
+    "poll_interval": null,
+    "fetcher": null
+  },
+  {
+    "id": "dtek-dnipro",
+    "name": "Дніпро та Дніпропетровська область",
+    "provider": "ДТЕК",
+    "region": "dnipropetrovsk",
+    "url": "https://www.dtek-dnem.com.ua/ua/shutdowns",
+    "adapter": "dtek",
+    "enabled": true,
+    "poll_interval": null,
+    "fetcher": null
+  },
+  {
+    "id": "dtek-odesa",
+    "name": "Одеса та Одеська область",
+    "provider": "ДТЕК",
+    "region": "odesa",
+    "url": "https://www.dtek-oem.com.ua/ua/shutdowns",
+    "adapter": "dtek",
+    "enabled": true,
+    "poll_interval": null,
+    "fetcher": null
+  },
+  {
+    "id": "dtek-donetsk",
+    "name": "Донецька область",
+    "provider": "ДТЕК",
+    "region": "donetsk",
+    "url": "https://www.dtek-dem.com.ua/ua/shutdowns",
+    "adapter": "dtek",
+    "enabled": true,
+    "poll_interval": null,
+    "fetcher": null
+  },
+  {
+    "id": "mykolaiv",
+    "name": "Миколаїв та Миколаївська область",
+    "provider": "Миколаївобленерго",
+    "region": "mykolaiv",
+    "url": "https://off.energy.mk.ua/",
+    "adapter": "mykolaiv",
+    "enabled": true,
+    "poll_interval": null,
+    "fetcher": "http"
+  },
+  {
+    "id": "oe-cherkasy",
+    "name": "Черкаська область",
+    "provider": "Черкасиобленерго",
+    "region": "cherkasy",
+    "url": "https://raw.githubusercontent.com/yaroslav2901/OE_OUTAGE_DATA/main/data/Cherkasyoblenergo.json",
+    "adapter": "oe_outage",
+    "enabled": true,
+    "poll_interval": 300,
+    "fetcher": "http"
+  },
+  {
+    "id": "oe-chernihiv",
+    "name": "Чернігівська область",
+    "provider": "Чернігівобленерго",
+    "region": "chernihiv",
+    "url": "https://raw.githubusercontent.com/yaroslav2901/OE_OUTAGE_DATA/main/data/Chernihivoblenergo.json",
+    "adapter": "oe_outage",
+    "enabled": true,
+    "poll_interval": 300,
+    "fetcher": "http"
+  },
+  {
+    "id": "oe-kharkiv",
+    "name": "Харківська область",
+    "provider": "Харківобленерго",
+    "region": "kharkiv",
+    "url": "https://raw.githubusercontent.com/yaroslav2901/OE_OUTAGE_DATA/main/data/Kharkivoblenerho.json",
+    "adapter": "oe_outage",
+    "enabled": true,
+    "poll_interval": 300,
+    "fetcher": "http"
+  },
+  {
+    "id": "oe-khmelnytskyi",
+    "name": "Хмельницька область",
+    "provider": "Хмельницькобленерго",
+    "region": "khmelnytskyi",
+    "url": "https://raw.githubusercontent.com/yaroslav2901/OE_OUTAGE_DATA/main/data/Khmelnytskoblenerho.json",
+    "adapter": "oe_outage",
+    "enabled": true,
+    "poll_interval": 300,
+    "fetcher": "http"
+  },
+  {
+    "id": "oe-lviv",
+    "name": "Львівська область",
+    "provider": "Львівобленерго",
+    "region": "lviv",
+    "url": "https://raw.githubusercontent.com/yaroslav2901/OE_OUTAGE_DATA/main/data/Lvivoblenerho.json",
+    "adapter": "oe_outage",
+    "enabled": true,
+    "poll_interval": 300,
+    "fetcher": "http"
+  },
+  {
+    "id": "oe-poltava",
+    "name": "Полтавська область",
+    "provider": "Полтаваобленерго",
+    "region": "poltava",
+    "url": "https://raw.githubusercontent.com/yaroslav2901/OE_OUTAGE_DATA/main/data/Poltavaoblenergo.json",
+    "adapter": "oe_outage",
+    "enabled": true,
+    "poll_interval": 300,
+    "fetcher": "http"
+  },
+  {
+    "id": "oe-ivano-frankivsk",
+    "name": "Івано-Франківська область",
+    "provider": "Прикарпаттяобленерго",
+    "region": "ivano-frankivsk",
+    "url": "https://raw.githubusercontent.com/yaroslav2901/OE_OUTAGE_DATA/main/data/Prykarpattiaoblenerho.json",
+    "adapter": "oe_outage",
+    "enabled": true,
+    "poll_interval": 300,
+    "fetcher": "http"
+  },
+  {
+    "id": "oe-rivne",
+    "name": "Рівненська область",
+    "provider": "Рівнеобленерго",
+    "region": "rivne",
+    "url": "https://raw.githubusercontent.com/yaroslav2901/OE_OUTAGE_DATA/main/data/Rivneoblenergo.json",
+    "adapter": "oe_outage",
+    "enabled": true,
+    "poll_interval": 300,
+    "fetcher": "http"
+  },
+  {
+    "id": "oe-ternopil",
+    "name": "Тернопільська область",
+    "provider": "Тернопільобленерго",
+    "region": "ternopil",
+    "url": "https://raw.githubusercontent.com/yaroslav2901/OE_OUTAGE_DATA/main/data/Ternopiloblenerho.json",
+    "adapter": "oe_outage",
+    "enabled": true,
+    "poll_interval": 300,
+    "fetcher": "http"
+  },
+  {
+    "id": "oe-zakarpattia",
+    "name": "Закарпатська область",
+    "provider": "Закарпаттяобленерго",
+    "region": "zakarpattia",
+    "url": "https://raw.githubusercontent.com/yaroslav2901/OE_OUTAGE_DATA/main/data/Zakarpattiaoblenerho.json",
+    "adapter": "oe_outage",
+    "enabled": true,
+    "poll_interval": 300,
+    "fetcher": "http"
+  },
+  {
+    "id": "oe-zaporizhzhia",
+    "name": "Запорізька область",
+    "provider": "Запоріжжяобленерго",
+    "region": "zaporizhzhia",
+    "url": "https://raw.githubusercontent.com/yaroslav2901/OE_OUTAGE_DATA/main/data/Zaporizhzhiaoblenergo.json",
+    "adapter": "oe_outage",
+    "enabled": true,
+    "poll_interval": 300,
+    "fetcher": "http"
+  },
+  {
+    "id": "oe-zhytomyr",
+    "name": "Житомирська область",
+    "provider": "Житомиробленерго",
+    "region": "zhytomyr",
+    "url": "https://raw.githubusercontent.com/yaroslav2901/OE_OUTAGE_DATA/main/data/Zhytomyroblenergo.json",
+    "adapter": "oe_outage",
+    "enabled": true,
+    "poll_interval": 300,
+    "fetcher": "http"
+  }
+]

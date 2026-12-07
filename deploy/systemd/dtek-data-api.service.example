@@ -1,0 +1,26 @@
+[Unit]
+Description=Power Outage API (dtek-data-api)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=power-api
+Group=power-api
+WorkingDirectory=/opt/power-outage-api
+EnvironmentFile=/etc/power-outage-api/api.env
+ExecStart=/opt/power-outage-api/bin/dtek-data-api
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=35
+LimitNOFILE=65536
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/power-outage-api
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,25 @@
+[package]
+name = "py-codecs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "CPython 3.13 bytes.decode for UTF-8/16/32 with errors='surrogatepass' and the UnicodeDecodeError texts, json.detect_encoding, json.loads(bytes) and compact ASCII json.dumps, shared by the unit crates"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+py-json = { path = "../py-json" }
+py-value = { path = "../py-value" }
+
+[dev-dependencies]
+serde_json = "1"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"

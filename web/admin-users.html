@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<title>Користувачі Telegram · Адмінка</title>
+<script src="theme.js?v=1"></script>
+<link rel="stylesheet" href="styles.css?v=8">
+<link rel="stylesheet" href="telegram.css?v=4">
+</head>
+<body>
+<header class="topbar"><div class="wrap topbar__in">
+  <div class="brand"><span class="brand__text"><span class="brand__heading"><h1>Графіки відключень</h1><span class="admin-badge">адмінка</span></span><span class="brand__sub">Користувачі Telegram</span></span></div>
+  <nav class="admin-nav users-nav" aria-label="Інші сторінки"><a class="admin-nav__link" href="/admin">Графіки та адреси</a><a class="admin-nav__link" href="mcp-admin">MCP</a><a class="admin-nav__link" href="/telegram">Telegram Web App</a><a class="admin-nav__link" href="/">Публічна сторінка</a></nav>
+  <button id="usersLogout" class="btn btn--sm" type="button">Вийти</button>
+</div></header>
+<main class="wrap users-page">
+  <div class="users-head"><h1>Користувачі та підписки</h1><button id="usersReload" class="btn" type="button">Оновити таблицю</button></div>
+  <p class="muted small">Початковий ліміт — 3 адреси. Менший ліміт зберігає наявні адреси та блокує додавання нових. Блокування користувача зупиняє його доступ і доставку сповіщень.</p>
+  <form id="usersFilters" class="users-filters" role="search" aria-label="Пошук і фільтри користувачів">
+    <div class="users-search">
+      <label class="field"><span>Пошук</span><input id="usersSearch" name="q" class="input" type="search" maxlength="200" placeholder="Ім’я, @username, Telegram ID або адреса" autocomplete="off"></label>
+      <button class="btn" type="submit">Знайти</button>
+      <button id="usersReset" class="btn" type="button">Скинути</button>
+    </div>
+    <div class="users-filter-options">
+      <label class="field"><span>Доступ</span><select id="usersAccess" name="status"><option value="all">Усі користувачі</option><option value="active">Активні</option><option value="blocked">Заблоковані адміністратором</option><option value="telegram_blocked">Заблокували бота</option></select></label>
+      <label class="field"><span>Адреси</span><select id="usersSubscriptions" name="subscriptions"><option value="all">Усі</option><option value="with">Є збережені</option><option value="without">Немає збережених</option></select></label>
+      <label class="field"><span>API-токен</span><select id="usersToken" name="token"><option value="all">Будь-який</option><option value="with">Створено</option><option value="without">Відсутній</option></select></label>
+      <label class="field"><span>Сортувати за</span><select id="usersSort" name="sort"><option value="created_at">Датою реєстрації</option><option value="last_login_at">Останнім входом</option><option value="name">Ім’ям</option><option value="telegram_id">Telegram ID</option><option value="address_count">Кількістю адрес</option><option value="address_limit">Лімітом адрес</option></select></label>
+      <label class="field"><span>Порядок</span><select id="usersDirection" name="direction"><option value="desc">За спаданням</option><option value="asc">За зростанням</option></select></label>
+    </div>
+  </form>
+  <p id="usersStatus" class="users-notice" role="status" aria-live="polite">Завантаження…</p>
+  <div class="users-scroll" tabindex="0" role="region" aria-label="Таблиця користувачів, можна прокручувати горизонтально">
+    <table class="users-table"><thead><tr><th scope="col">Користувач / адреси</th><th scope="col">Ліміт адрес</th><th scope="col">Активність</th><th scope="col">Доступ та дії</th></tr></thead><tbody id="usersRows"></tbody></table>
+  </div>
+  <div class="users-pager"><button id="usersPrevious" class="btn btn--sm" type="button" disabled>← Назад</button><span id="usersPage"></span><button id="usersNext" class="btn btn--sm" type="button" disabled>Далі →</button></div>
+</main>
+<script src="common.js?v=4"></script>
+<script src="admin-users.js?v=3"></script>
+</body>
+</html>

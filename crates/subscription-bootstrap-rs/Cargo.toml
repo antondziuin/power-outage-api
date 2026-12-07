@@ -1,0 +1,40 @@
+[package]
+name = "subscription-bootstrap-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "Rust port of `subscription_bootstrap.py`: the atomic one-time adoption of a trusted bot's personal addresses, its pydantic request models and its receipt (bridged by rust-anything)"
+
+[lib]
+crate-type = ["rlib"]
+[dependencies]
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py39"] }
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
+rusqlite = { version = "0.37", features = ["bundled", "functions", "trace"] }
+indexmap = "2"
+sha2 = "0.10"
+client-db-rs = { path = "../client-db-rs", features = ["port-only"] }
+db-rs = { path = "../db-rs", features = ["port-only"] }
+notifications-rs = { path = "../notifications-rs", features = ["port-only"] }
+sources-rs = { path = "../sources-rs", features = ["port-only"] }
+subscription-import-rs = { path = "../subscription-import-rs", features = ["port-only"] }
+py-httpx = { path = "../py-httpx" }
+py-ops = { path = "../py-ops" }
+py-sqlite = { path = "../py-sqlite" }
+py-text = { path = "../py-text" }
+py-value = { path = "../py-value", features = ["bridge"] }
+pydantic-compat = { path = "../pydantic-compat" }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+
+[features]
+default = ["port-only"]
+port-only = []

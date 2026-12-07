@@ -1,0 +1,51 @@
+[package]
+name = "client-api-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "Rust port of the Telegram client routes (`create_client_router`, `create_client_admin_router`, app/client_api.py) and the client MQTT routes (`create_mqtt_router`, app/mqtt_api.py): the shared client authentication with its limiters and each endpoint over the client store, the address service and the MQTT service, for rust/app's core mode (routes plan slice R5; bridged by rust-anything for its harness export only)"
+
+[lib]
+crate-type = ["rlib"]
+[dependencies]
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py39"] }
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
+indexmap = "2"
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+address-service-rs = { path = "../address-service-rs", features = ["port-only"] }
+address-state-view-rs = { path = "../address-state-view-rs", features = ["port-only"] }
+admin-auth-rs = { path = "../admin-auth-rs", features = ["port-only"] }
+client-db-rs = { path = "../client-db-rs", features = ["port-only"] }
+mqtt-push-rs = { path = "../mqtt-push-rs", features = ["port-only"] }
+notifications-rs = { path = "../notifications-rs", features = ["port-only"] }
+request-security-rs = { path = "../request-security-rs", features = ["port-only"] }
+telegram-auth-rs = { path = "../telegram-auth-rs", features = ["port-only"] }
+py-case = { path = "../py-case" }
+py-text = { path = "../py-text" }
+py-value = { path = "../py-value", features = ["bridge"] }
+request-models = { path = "../request-models" }
+rusqlite = { version = "0.37", features = ["bundled"] }
+# The harness twin: the routes' bodies as FastAPI writes them, a source service on a temporary
+# database with scripted provider clients (harness/script.rs).
+fastapi-compat = { path = "../fastapi-compat" }
+pydantic-compat = { path = "../pydantic-compat" }
+starlette-compat = { path = "../starlette-compat" }
+config-rs = { path = "../config-rs", features = ["port-only"] }
+db-rs = { path = "../db-rs", features = ["port-only"] }
+group-lookup-rs = { path = "../group-lookup-rs", features = ["port-only"] }
+service-rs = { path = "../service-rs", features = ["port-only"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+
+[features]
+default = ["port-only"]
+port-only = []

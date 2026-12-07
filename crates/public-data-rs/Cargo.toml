@@ -1,0 +1,42 @@
+[package]
+name = "public-data-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "Route unit of app/main.py: GET /api/v1/today, /schedule, /groups and /messages from a read-only SQLite connection, with the public response cache of app/request_security.py (P3 slice 4)"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+# The query string and FastAPI's parameter validation (routes plan F1).
+fastapi-compat = { path = "../fastapi-compat" }
+config-rs = { path = "../config-rs", features = ["port-only"] }
+db-rs = { path = "../db-rs", features = ["port-only"] }
+indexmap = "2"
+py-datetime = { path = "../py-datetime" }
+py-text = { path = "../py-text" }
+py-value = { path = "../py-value" }
+rusqlite = { version = "0.37", features = ["bundled"] }
+scraper-rs = { path = "../scraper-rs", features = ["port-only"] }
+security-headers-rs = { path = "../security-headers-rs", features = ["port-only"] }
+sources-rs = { path = "../sources-rs", features = ["port-only"] }
+starlette-compat = { path = "../starlette-compat" }
+
+[dev-dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[features]
+default = ["port-only"]
+# Every unit crate has it (rust/notes/unit-playbook.md section 7); this one has no bindings.
+port-only = []
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"

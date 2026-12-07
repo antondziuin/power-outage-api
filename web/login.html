@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Вхід для адміністратора · Графіки відключень</title>
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23f5d000'/%3E%3Cpath d='M18 5 8 18h6l-2 9 12-14h-7z' fill='%2311203e'/%3E%3C/svg%3E">
+<script src="theme.js?v=1"></script>
+<link rel="stylesheet" href="styles.css?v=8">
+<link rel="stylesheet" href="login.css?v=2">
+</head>
+<body class="login-page">
+<header class="topbar">
+  <div class="wrap topbar__in">
+    <a class="brand" href="./">
+      <span class="brand__logo" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M18 3 6 18h7.5L11 29l15-17h-8.5z" fill="currentColor"/></svg></span>
+      <span class="brand__text">
+        <span class="brand__title">Графіки відключень</span>
+        <span class="brand__sub">Адмінка</span>
+      </span>
+    </a>
+    <div class="topbar__end">
+      <button id="themeToggle" class="icon-btn theme-toggle" type="button" aria-label="Перемкнути тему">
+        <svg class="icon-moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 12.6A7 7 0 0 1 7.4 3.5a7 7 0 1 0 9.1 9.1Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        <svg class="icon-sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 1.8v2M10 16.2v2M1.8 10h2M16.2 10h2M4.2 4.2l1.4 1.4M14.4 14.4l1.4 1.4M4.2 15.8l1.4-1.4M14.4 5.6l1.4-1.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap login-main">
+  <section class="card login-card" aria-labelledby="loginTitle">
+    <span class="login-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+    <h1 id="loginTitle">Вхід для адміністратора</h1>
+    <p class="login-lead">Підписки на адреси, історія змін, знімки даних, Київ Digital і документація API доступні після входу.</p>
+    <form id="loginForm" class="login-form" method="post">
+      <!-- Ім’я користувача для менеджерів паролів: вхід лише за паролем, тож поле приховане. -->
+      <input class="visually-hidden" type="text" autocomplete="username" value="admin" aria-hidden="true" tabindex="-1">
+      <label class="field">
+        <span>Пароль</span>
+        <input id="loginPassword" class="input" type="password" autocomplete="current-password" maxlength="1024" required autofocus>
+      </label>
+      <!-- Вимкнена до запуску login.js: без нього форма не надсилається. -->
+      <button id="loginSubmit" class="btn btn--primary btn--lg" type="submit" disabled>Увійти</button>
+      <!-- tabindex="-1": коли форму вимкнено, login.js переводить фокус на повідомлення. -->
+      <p id="loginStatus" class="login-status" role="status" tabindex="-1"></p>
+    </form>
+    <p id="loginHint" class="login-hint">Пароль видає власник сервісу.</p>
+    <a class="login-back" href="./">← До графіків</a>
+  </section>
+</main>
+
+<script src="common.js?v=4"></script>
+<script src="login.js?v=3"></script>
+</body>
+</html>

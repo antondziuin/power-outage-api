@@ -1,0 +1,33 @@
+[package]
+name = "admin-pages-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "Route unit of app/main.py and app/admin.py: the admin pages and assets, the API docs pages, the vendored doc assets and GET /api/admin/session (P3 slice 3)"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+py-datetime = { path = "../py-datetime" }
+starlette-compat = { path = "../starlette-compat" }
+static-pages-rs = { path = "../static-pages-rs" }
+
+[dev-dependencies]
+admin-auth-rs = { path = "../admin-auth-rs", features = ["port-only"] }
+serde_json = "1"
+
+[features]
+default = ["port-only"]
+# Every unit crate has it (rust/notes/unit-playbook.md section 7); this one has no bindings.
+port-only = []
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"

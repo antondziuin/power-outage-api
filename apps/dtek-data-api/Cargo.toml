@@ -1,0 +1,159 @@
+[package]
+name = "dtek-data-api"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "Standalone Rust HTTP/MCP/WebSocket API server for Ukrainian power outage schedules"
+
+[[bin]]
+name = "dtek-data-api"
+path = "src/main.rs"
+
+# The probes of stage O step O2 (float, tz, gzip; deploy/o2_bundle.py builds it for x64 and aarch64).
+# An example: it links the core's crates without changing the release binary. `cargo test` runs
+# its tests.
+[[example]]
+name = "o2_probes"
+test = true
+
+[dependencies]
+axum = "0.8"
+hyper = { version = "1.12", features = ["client", "http1", "server"] }
+hyper-util = { version = "0.1.20", features = ["http1", "server-graceful", "service", "tokio"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+# Route units and the crates of the edge (rust/notes/p3-plan.md, ADR-028). Unit crates are
+# always linked with `port-only` (rust/notes/unit-playbook.md section 7).
+config-rs = { path = "../../crates/config-rs", features = ["port-only"] }
+security-headers-rs = { path = "../../crates/security-headers-rs", features = ["port-only"] }
+starlette-compat = { path = "../../crates/starlette-compat" }
+static-pages-rs = { path = "../../crates/static-pages-rs" }
+# The admin gate of slice 3 (rust/app/src/edge/gate.rs): AdminAuth and the AdminGate decision,
+# the public limiter, the application log for the lockout lines (ADR-031 D4-D6, D10).
+admin-auth-rs = { path = "../../crates/admin-auth-rs", features = ["port-only"] }
+request-security-rs = { path = "../../crates/request-security-rs", features = ["port-only"] }
+logs-rs = { path = "../../crates/logs-rs", features = ["port-only"] }
+py-net = { path = "../../crates/py-net" }
+py-text = { path = "../../crates/py-text" }
+# `str(pathlib.Path(...))` of the admin sessions file in core mode (slice R1).
+py-io = { path = "../../crates/py-io" }
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
+admin-pages-rs = { path = "../../crates/admin-pages-rs" }
+public-data-rs = { path = "../../crates/public-data-rs" }
+admin-data-rs = { path = "../../crates/admin-data-rs" }
+admin-address-data-rs = { path = "../../crates/admin-address-data-rs" }
+# The core of ADR-033 as one unit with the route `*` (rust/notes/p5-routes-plan.md, slice S0);
+# its glue hands everything to the original until core mode exists (src/units/core.rs).
+core-rs = { path = "../../crates/core-rs" }
+# The outbound guard of core mode (ADR-033 D18, slice C0): installed by core mode only
+# (src/core.rs `install_outbound`); proxy-rs and cdp already go through it.
+net-guard = { path = "../../crates/net-guard" }
+# The application state of core mode (routes plan slice C1, src/core/state.rs): app/main.py's
+# module-level objects and the objects its lifespan makes, in its order, over the unit crates.
+# core-runtime switches every flate2 user of the binary to stock zlib (ADR-018 note).
+core-runtime = { path = "../../crates/core-runtime" }
+fastapi-compat = { path = "../../crates/fastapi-compat" }
+# `json.loads(bytes)`'s decoding of a proxy admin body that holds a lone surrogate (slice R2,
+# src/core/proxy_admin.rs `with_surrogate`).
+py-codecs = { path = "../../crates/py-codecs" }
+# The body of POST /api/admin/login (`LoginRequest`, slice R1).
+request-models = { path = "../../crates/request-models" }
+# The proxy admin routes (slice R2): their port over the state's source service and proxy pool,
+# and the list download of the import (net-guard, the tracked pool for its TLS context).
+proxy-admin-rs = { path = "../../crates/proxy-admin-rs", features = ["port-only"] }
+# The street sweep admin routes (slice R3): their port over the state's address service sweeps.
+sweep-admin-rs = { path = "../../crates/sweep-admin-rs", features = ["port-only"] }
+# The address subscription routes (slice R4): their port over the state's address service.
+address-api-rs = { path = "../../crates/address-api-rs", features = ["port-only"] }
+# The Telegram client, admin users and client MQTT routes (routes plan slice R5).
+client-api-rs = { path = "../../crates/client-api-rs", features = ["port-only"] }
+# The service integration, grouped v2 and admin integration routes (routes plan slice R6), with
+# the import's body model and the feed's page limit (both already in the lock).
+integration-api-rs = { path = "../../crates/integration-api-rs", features = ["port-only"] }
+integration-db-rs = { path = "../../crates/integration-db-rs", features = ["port-only"] }
+subscription-import-rs = { path = "../../crates/subscription-import-rs", features = ["port-only"] }
+# The Telegram bot and bootstrap routes (routes plan slice R7), with the bootstrap's body model
+# and the long poll's Disconnect.
+bot-api-rs = { path = "../../crates/bot-api-rs", features = ["port-only"] }
+subscription-bootstrap-rs = { path = "../../crates/subscription-bootstrap-rs", features = ["port-only"] }
+telegram-changes-rs = { path = "../../crates/telegram-changes-rs", features = ["port-only"] }
+proxy-import-rs = { path = "../../crates/proxy-import-rs", features = ["port-only"] }
+db-rs = { path = "../../crates/db-rs", features = ["port-only"] }
+service-rs = { path = "../../crates/service-rs", features = ["port-only"] }
+service-auth-rs = { path = "../../crates/service-auth-rs", features = ["port-only"] }
+address-service-rs = { path = "../../crates/address-service-rs", features = ["port-only"] }
+address-state-view-rs = { path = "../../crates/address-state-view-rs", features = ["port-only"] }
+group-lookup-rs = { path = "../../crates/group-lookup-rs", features = ["port-only"] }
+kd-service-rs = { path = "../../crates/kd-service-rs", features = ["port-only"] }
+kd-client-rs = { path = "../../crates/kd-client-rs", features = ["port-only"] }
+google-fcm = { path = "../../crates/google-fcm" }
+yasno-service-rs = { path = "../../crates/yasno-service-rs", features = ["port-only"] }
+yasno-client-rs = { path = "../../crates/yasno-client-rs", features = ["port-only"] }
+yasno-db-rs = { path = "../../crates/yasno-db-rs", features = ["port-only"] }
+yasno-google-rs = { path = "../../crates/yasno-google-rs", features = ["port-only"] }
+backup-rs = { path = "../../crates/backup-rs", features = ["port-only"] }
+client-db-rs = { path = "../../crates/client-db-rs", features = ["port-only"] }
+mcp-store-rs = { path = "../../crates/mcp-store-rs", features = ["port-only"] }
+# The MCP endpoint of the dedicated host and the MCP admin routes (routes plan slice R8): their port
+# over the store and the MCP readers (mcp-data-rs, mcp-assistant-rs), and `_authority_host`, which
+# the edge's Host check shares.
+mcp-gateway-rs = { path = "../../crates/mcp-gateway-rs", features = ["port-only"] }
+# The Kyiv Digital and YASNO routes (routes plan slice R9): their port over the state's KdService and
+# YasnoService, with the two push streams on core-runtime's SSE helper.
+kd-api-rs = { path = "../../crates/kd-api-rs", features = ["port-only"] }
+yasno-api-rs = { path = "../../crates/yasno-api-rs", features = ["port-only"] }
+# The frames of those streams, logged when one fails (already in the lock).
+futures-util = { version = "0.3", default-features = false }
+mqtt-push-rs = { path = "../../crates/mqtt-push-rs", features = ["port-only"] }
+notification-delivery-rs = { path = "../../crates/notification-delivery-rs", features = ["port-only"] }
+notifications-rs = { path = "../../crates/notifications-rs", features = ["port-only"] }
+proxy-rs = { path = "../../crates/proxy-rs", features = ["port-only"] }
+proxy-pool-rs = { path = "../../crates/proxy-pool-rs", features = ["port-only"] }
+proxy-hub-rs = { path = "../../crates/proxy-hub-rs" }
+fetchers-rs = { path = "../../crates/fetchers-rs", features = ["port-only"] }
+worker-protocol = { path = "../../crates/worker-protocol" }
+worker-coordinator = { path = "../../crates/worker-coordinator" }
+base64 = "0.22"
+sha1 = "0.10"
+tokio-tungstenite = { version = "0.29", default-features = false }
+http-client-rs = { path = "../../crates/http-client-rs", features = ["port-only"] }
+py-httpx = { path = "../../crates/py-httpx" }
+py-value = { path = "../../crates/py-value" }
+# The core's clock and blocking pool in the pollers' environment and the naive UTC clocks of
+# the Kyiv group lookup and sweep (src/core/state.rs, src/core/clocks.rs; routes plan 3.8, 4.10).
+poller-rs = { path = "../../crates/poller-rs", features = ["port-only"] }
+# The source catalogue and the stored column values of the main.py residue routes (slice R1:
+# /status, /api/v1/sources); both already in the lock through the unit crates.
+sources-rs = { path = "../../crates/sources-rs", features = ["port-only"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+blocking-pool = { path = "../../crates/blocking-pool" }
+py-datetime = { path = "../../crates/py-datetime" }
+indexmap = "2"
+# The random boundary of a multipart/byteranges answer (`secrets.token_hex(13)` in Starlette;
+# core mode, routes plan slice E1); already in the lock through the unit crates.
+getrandom = "0.3"
+# The application log of core mode: the unit crates log through the `log` facade, which
+# src/core/logging.rs routes into logs-rs's configured handlers.
+log-facade = { package = "log", version = "0.4", features = ["std"] }
+# The MCS stream of KD and YASNO (google-fcm's connector returns it).
+tokio-rustls = { version = "0.26", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+# The link count of a data file (GetFileInformationByHandle) for core mode's envelope
+# (src/core/envelope.rs `hard_links`); std's `number_of_links` is not stable.
+winapi-util = "0.1.11"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["io-util"] }
+# The test database of the public data routes (src/edge/tests.rs), on ADR-030's version.
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+[features]
+# `app wire` rewrites the dependency line of a unit without its features; `port-only` is
+# switched on here instead (rust/notes/unit-playbook.md section 7).
+default = ["static-pages-rs/port-only", "admin-pages-rs/port-only", "public-data-rs/port-only", "admin-data-rs/port-only", "admin-address-data-rs/port-only", "core-rs/port-only"]
+
+[lints.rust]
+unsafe_code = "deny"

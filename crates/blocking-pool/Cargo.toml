@@ -1,0 +1,25 @@
+[package]
+name = "blocking-pool"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "The injectable pool of the library crates' blocking work (asyncio.to_thread, routes plan section 3.8): tokio's spawn_blocking by default, rust/app's tracked core_runtime::blocking::Blocking in core mode"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["rt", "sync"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"

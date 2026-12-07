@@ -1,0 +1,186 @@
+[
+ {
+  "name": "list_databases",
+  "description": "Discover the three data stores and their availability. Credentials and sessions are excluded.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "list_tables",
+  "description": "List all exported business tables and safe columns. Use before querying.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "database": {
+     "type": "string",
+     "enum": [
+      "power",
+      "kd",
+      "yasno"
+     ]
+    }
+   },
+   "required": [
+    "database"
+   ],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "describe_table",
+  "description": "Describe a business table's exported columns and primary keys.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "database": {
+     "type": "string",
+     "enum": [
+      "power",
+      "kd",
+      "yasno"
+     ]
+    },
+    "table": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "database",
+    "table"
+   ],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "read_rows",
+  "description": "Read cached rows with exact filters and stable pagination. Compressed JSON cells are decoded. Never polls providers or changes subscriptions. Follow next_offset to read more.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "database": {
+     "type": "string",
+     "enum": [
+      "power",
+      "kd",
+      "yasno"
+     ]
+    },
+    "table": {
+     "type": "string"
+    },
+    "columns": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "minItems": 1,
+     "maxItems": 32
+    },
+    "filters": {
+     "type": "object",
+     "description": "Column names mapped to exact scalar values (null uses IS NULL)"
+    },
+    "order_by": {
+     "type": "string"
+    },
+    "descending": {
+     "type": "boolean",
+     "default": false
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 500,
+     "default": 100
+    },
+    "offset": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 1000000,
+     "default": 0
+    }
+   },
+   "required": [
+    "database",
+    "table"
+   ],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
+  "name": "query",
+  "description": "Execute one bounded SQLite SELECT over exported tables, including joins and aggregates. Use list_tables first and explicit columns on integration_clients/mqtt_accounts. Writes, PRAGMAs, attachments, credential columns, filesystem functions and extensions are forbidden. Use ORDER BY with LIMIT/OFFSET or an ID cursor to paginate. Compressed JSON cells are decoded. Inside SQL wrap them in json_text(...), e.g. json_extract(json_text(payload_json), '$.state').",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "database": {
+     "type": "string",
+     "enum": [
+      "power",
+      "kd",
+      "yasno"
+     ]
+    },
+    "sql": {
+     "type": "string",
+     "maxLength": 16384
+    },
+    "parameters": {
+     "oneOf": [
+      {
+       "type": "array"
+      },
+      {
+       "type": "object"
+      }
+     ]
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 500,
+     "default": 100
+    }
+   },
+   "required": [
+    "database",
+    "sql"
+   ],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ }
+]

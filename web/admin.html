@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Адмінка · Графіки відключень</title>
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23f5d000'/%3E%3Cpath d='M18 5 8 18h6l-2 9 12-14h-7z' fill='%2311203e'/%3E%3C/svg%3E">
+<script src="theme.js?v=1"></script>
+<link rel="stylesheet" href="styles.css?v=8">
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar__in topbar__in--admin">
+    <div class="brand">
+      <span class="brand__logo" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M18 3 6 18h7.5L11 29l15-17h-8.5z" fill="currentColor"/></svg></span>
+      <span class="brand__text">
+        <span class="brand__heading">
+          <h1>Графіки відключень</h1>
+          <span class="admin-badge" title="Ви увійшли як адміністратор">адмінка</span>
+        </span>
+        <span class="brand__sub">
+          <span class="brand__dot" id="liveDot" title="стан опитування"></span>
+          <span class="brand__status" id="brandSub">завантаження…</span>
+          <span class="tick" id="tick"></span>
+        </span>
+      </span>
+    </div>
+    <div class="topbar__controls">
+      <label class="topbar__source">
+        <span class="visually-hidden">Регіон і постачальник</span>
+        <select id="sourceSelect" disabled><option>Завантаження джерел…</option></select>
+      </label>
+      <button id="refresh" class="btn" type="button" title="Отримати дані постачальника зараз">Оновити зараз</button>
+    </div>
+    <div class="topbar__end">
+      <nav class="admin-nav" aria-label="Інші сторінки">
+        <a class="admin-nav__link" id="publicLink" href="./">Публічна сторінка</a>
+        <a class="admin-nav__link" href="users">Користувачі Telegram</a>
+        <a class="admin-nav__link" href="mcp-admin">MCP</a>
+        <a class="admin-nav__link" id="docsLink" href="docs">Документація API</a>
+      </nav>
+      <button id="adminLogout" class="btn btn--sm" type="button" title="Завершити сесію адміністратора">Вийти</button>
+      <button id="themeToggle" class="icon-btn theme-toggle" type="button" aria-label="Перемкнути тему">
+        <svg class="icon-moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 12.6A7 7 0 0 1 7.4 3.5a7 7 0 1 0 9.1 9.1Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        <svg class="icon-sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 1.8v2M10 16.2v2M1.8 10h2M16.2 10h2M4.2 4.2l1.4 1.4M14.4 14.4l1.4 1.4M4.2 15.8l1.4-1.4M14.4 5.6l1.4-1.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<nav class="tabs-bar" aria-label="Розділи">
+  <div class="wrap tabs">
+    <!-- У tablist — лише кнопки вкладок; посилання — поруч, поза ним. -->
+    <div class="tabs__list" id="tabs" role="tablist">
+      <button class="tab is-active" type="button" role="tab" id="tab-today" aria-controls="panel-today" aria-selected="true" data-tab="today">Сьогодні / завтра</button>
+      <button class="tab" type="button" role="tab" id="tab-addresses" aria-controls="panel-addresses" aria-selected="false" tabindex="-1" data-tab="addresses">Мої адреси</button>
+      <button class="tab" type="button" role="tab" id="tab-week" aria-controls="panel-week" aria-selected="false" tabindex="-1" data-tab="week">Тижневий графік</button>
+      <button class="tab" type="button" role="tab" id="tab-streets" aria-controls="panel-streets" aria-selected="false" tabindex="-1" data-tab="streets">Вулиці</button>
+      <button class="tab" type="button" role="tab" id="tab-sweep" aria-controls="panel-sweep" aria-selected="false" tabindex="-1" data-tab="sweep">Обхід вулиць</button>
+      <button class="tab" type="button" role="tab" id="tab-changes" aria-controls="panel-changes" aria-selected="false" tabindex="-1" data-tab="changes">Історія змін</button>
+      <button class="tab" type="button" role="tab" id="tab-raw" aria-controls="panel-raw" aria-selected="false" tabindex="-1" data-tab="raw">Знімок даних</button>
+      <button class="tab" type="button" role="tab" id="tab-proxy" aria-controls="panel-proxy" aria-selected="false" tabindex="-1" data-tab="proxy">Проксі</button>
+      <button class="tab" type="button" role="tab" id="tab-workers" aria-controls="panel-workers" aria-selected="false" tabindex="-1" data-tab="workers">Воркери</button>
+      <button class="tab" type="button" role="tab" id="tab-logs" aria-controls="panel-logs" aria-selected="false" tabindex="-1" data-tab="logs">Логи запитів</button>
+    </div>
+    <span class="tabs__links">
+      <a id="sourceLink" class="tabs__link tabs__link--muted" target="_blank" rel="noopener noreferrer" hidden>Сайт постачальника ↗</a>
+      <a class="tabs__link" id="clientLink" href="client.html">API для адреси →</a>
+      <a class="tabs__link" id="kdLink" href="kd.html">Київ Digital →</a>
+    </span>
+  </div>
+</nav>
+
+<main class="wrap">
+
+  <!-- Сьогодні / завтра -->
+  <section class="panel is-active" data-panel="today" id="panel-today" role="tabpanel" aria-labelledby="tab-today">
+    <div class="panel__head">
+      <div>
+        <h2>Графік на сьогодні й завтра</h2>
+        <p class="panel__lead" id="todayLead">Оберіть свою чергу, щоб бачити найближчі відключення.</p>
+      </div>
+      <div class="panel__filters">
+        <label class="field">
+          <span>Черга</span>
+          <select id="todayGroup"></select>
+        </label>
+      </div>
+    </div>
+    <div id="todaySummary" aria-live="polite"></div>
+    <div id="queueState" class="queue-state" hidden></div>
+    <p class="muted" id="todayEmpty">Завантаження…</p>
+    <div id="todayCards" class="cards"></div>
+    <div id="todayLegend" class="legend legend--below"></div>
+  </section>
+
+  <!-- Мої адреси -->
+  <section class="panel" data-panel="addresses" id="panel-addresses" role="tabpanel" aria-labelledby="tab-addresses">
+    <div class="panel__head">
+      <div>
+        <h2>Мої адреси</h2>
+        <p class="panel__lead" id="addressesNotice">Завантаження…</p>
+      </div>
+      <button id="addressesReload" class="btn btn--sm" type="button">Оновити список</button>
+    </div>
+    <div class="card address-card" id="addressFormCard">
+      <h3>Додати адресу</h3>
+      <p class="muted small">Використовуйте точні назви з довідника постачальника — підказки з’являться під час введення.</p>
+      <form id="addressForm" class="address-form" novalidate hidden>
+        <label class="field" id="addressSettlementField" hidden>
+          <span>Населений пункт</span>
+          <select id="addressSettlement"><option value="">Оберіть населений пункт</option></select>
+        </label>
+        <label class="field address-form__street">
+          <span>Вулиця</span>
+          <input id="addressStreet" class="input" list="addressStreetOptions" placeholder="Почніть вводити назву вулиці…" autocomplete="off" required disabled>
+          <datalist id="addressStreetOptions"></datalist>
+        </label>
+        <label class="field address-form__building">
+          <span>Будинок</span>
+          <select id="addressBuilding" required disabled><option value="">Спочатку оберіть вулицю</option></select>
+        </label>
+        <label class="field">
+          <span>Назва (необов’язково)</span>
+          <input id="addressLabel" class="input" placeholder="Наприклад, дім або офіс" maxlength="100" autocomplete="off">
+        </label>
+        <button id="addressAdd" class="btn btn--primary" type="submit">Додати підписку</button>
+        <p id="addressFormHint" class="address-form__hint" role="status"></p>
+      </form>
+    </div>
+    <div class="subscriptions-layout">
+      <div>
+        <p id="subscriptionsEmpty" class="muted"></p>
+        <div id="subscriptionList" class="subscription-list"></div>
+      </div>
+      <div id="subscriptionDetail" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- Тижневий графік -->
+  <section class="panel" data-panel="week" id="panel-week" role="tabpanel" aria-labelledby="tab-week">
+    <div class="panel__head">
+      <div>
+        <h2>Тижневий графік</h2>
+        <p class="panel__lead">Шаблон постачальника на кожен день тижня.</p>
+      </div>
+      <div class="panel__filters">
+        <label class="field">
+          <span>Черга</span>
+          <select id="weekGroup"></select>
+        </label>
+        <label class="field">
+          <span>День</span>
+          <select id="weekDay"></select>
+        </label>
+      </div>
+    </div>
+    <div id="weekTable"></div>
+    <div id="weekLegend" class="legend legend--below"></div>
+  </section>
+
+  <!-- Вулиці -->
+  <section class="panel" data-panel="streets" id="panel-streets" role="tabpanel" aria-labelledby="tab-streets">
+    <div class="panel__head">
+      <div>
+        <h2>Вулиці</h2>
+        <p class="panel__lead" id="streetsCount"></p>
+      </div>
+      <div class="panel__filters">
+        <label class="field">
+          <span>Пошук</span>
+          <input id="streetSearch" class="input input--slim" type="search" placeholder="Вулиця або населений пункт…" autocomplete="off">
+        </label>
+      </div>
+    </div>
+    <p class="small muted">Показано лише вулиці з останнього успішно отриманого довідника постачальника.</p>
+    <div class="scroll scroll--tall">
+      <table class="grid grid--simple" id="streetsTable"></table>
+    </div>
+    <button id="streetsMore" class="btn btn--more" type="button" hidden>Показати ще</button>
+  </section>
+
+  <!-- Обхід вулиць. Стан перемальовується кожні 5 с, тому без aria-live. -->
+  <section class="panel" data-panel="sweep" id="panel-sweep" role="tabpanel" aria-labelledby="tab-sweep">
+    <div class="panel__head">
+      <div>
+        <h2>Обхід вулиць довідника</h2>
+        <p class="panel__lead">Фонове опитування вулиць довідника ДТЕК: один запит повертає всі будинки вулиці з їхніми чергами. Підписки не створюються; запити йдуть через спільну чергу джерела з паузами, тож звичайні перевірки адрес не чекають на обхід.</p>
+      </div>
+      <button id="sweepReload" class="btn btn--sm" type="button">Оновити стан</button>
+    </div>
+    <p id="sweepUnavailable" class="notice" hidden></p>
+    <p class="notice">Повний обхід великих джерел (областей) додає сотні тисяч будинків, а журнал інтеграцій росте на гігабайти за добу. Почніть із dtek-kyiv і стежте за розміром бази — див. README, «Обсяг даних».</p>
+    <div id="sweepSummary" class="legend"></div>
+    <div id="sweepProvider" class="sweep-provider"></div>
+    <section id="sweepGroupControls" class="card address-card" aria-labelledby="sweepGroupTitle" hidden>
+      <h3 id="sweepGroupTitle">Параметри перевірки YASNO</h3>
+      <form id="sweepGroupForm" class="address-form" novalidate>
+        <label class="check">
+          <input id="sweepGroupEnabled" type="checkbox" aria-describedby="sweepGroupHelp" disabled>
+          <span>Увімкнути додаткову перевірку груп Києва</span>
+        </label>
+        <label class="field">
+          <span>Пауза між запитами YASNO, с</span>
+          <input id="sweepGroupDelay" class="input" type="number" min="1" max="600" step="any" value="1" inputmode="decimal" required disabled>
+        </label>
+        <button id="sweepGroupSave" class="btn" type="submit" disabled>Зберегти параметри YASNO</button>
+        <p id="sweepGroupHint" class="address-form__hint" role="status"></p>
+      </form>
+      <p id="sweepGroupHelp" class="small muted">Вимкнення зупиняє лише нові запити цього обходу YASNO. Налаштування та прогрес ДТЕК зберігаються. Увімкнення продовжує перевірку разом із запущеним обходом Києва; новий обхід ДТЕК не запускається.</p>
+    </section>
+    <!-- Enter у полі натискає «Застосувати параметри» (єдина кнопка submit форми), а не запуск. -->
+    <div class="sweep-jobs">
+      <section class="card address-card sweep-job" aria-labelledby="sweepAllTitle">
+        <div class="sweep-job__head">
+          <h3 id="sweepAllTitle">Усі вулиці довідника</h3>
+          <span id="sweepAllState" class="badge">Завантаження…</span>
+          <span id="sweepAllPhase" class="sweep-job__phase muted small"></span>
+        </div>
+        <p class="muted small">Періодично перечитує кожну вулицю довідника. Новий прохід починається через вказаний період після початку попереднього (або одразу, якщо прохід тривав довше). Вулиці, які щойно перевірили підписки чи обхід вулиць без даних, пропускаються.</p>
+        <div id="sweepAllStatus" class="sweep-job__status"></div>
+        <form id="sweepAllForm" class="address-form sweep-form" novalidate>
+          <label class="field">
+            <span>Пауза між запитами, с</span>
+            <input id="sweepAllDelay" class="input" type="number" min="2" max="600" step="any" value="10" inputmode="decimal" required disabled>
+          </label>
+          <label class="field">
+            <span>Період повторної перевірки вулиці, год</span>
+            <input id="sweepAllPeriod" class="input" type="number" min="1" max="720" step="any" value="24" inputmode="decimal" required disabled>
+          </label>
+          <label class="check">
+            <input id="sweepAllProxy" type="checkbox" aria-describedby="sweepAllProxyHelp" disabled>
+            <span>Дозволити запити через проксі</span>
+          </label>
+          <p id="sweepAllProxyHelp" class="field-help sweep-form__help">Без дозволу запити обходу йдуть лише напряму.</p>
+          <button id="sweepAllStart" class="btn btn--primary" type="button" disabled>Запустити</button>
+          <button id="sweepAllPause" class="btn" type="button" disabled>Призупинити</button>
+          <button id="sweepAllSave" class="btn" type="submit" disabled>Застосувати параметри</button>
+          <p id="sweepAllHint" class="address-form__hint" role="status"></p>
+        </form>
+      </section>
+      <section class="card address-card sweep-job" aria-labelledby="sweepMissingTitle">
+        <div class="sweep-job__head">
+          <h3 id="sweepMissingTitle">Вулиці без даних</h3>
+          <span id="sweepMissingState" class="badge">Завантаження…</span>
+          <span id="sweepMissingPhase" class="sweep-job__phase muted small"></span>
+        </div>
+        <p class="muted small">Лише вулиці довідника без збереженого переліку будинків: без підписок або ще ніколи не перевірені. Після проходу пошук таких вулиць (зокрема нових у довіднику) повторюється з вказаним періодом.</p>
+        <div id="sweepMissingStatus" class="sweep-job__status"></div>
+        <form id="sweepMissingForm" class="address-form sweep-form" novalidate>
+          <label class="field">
+            <span>Пауза між запитами, с</span>
+            <input id="sweepMissingDelay" class="input" type="number" min="2" max="600" step="any" value="10" inputmode="decimal" required disabled>
+          </label>
+          <label class="field">
+            <span>Повторний пошук вулиць без даних, год (0 — один прохід)</span>
+            <input id="sweepMissingPeriod" class="input" type="number" min="0" max="720" step="any" value="6" inputmode="decimal" required disabled>
+          </label>
+          <label class="check">
+            <input id="sweepMissingProxy" type="checkbox" aria-describedby="sweepMissingProxyHelp" disabled>
+            <span>Дозволити запити через проксі</span>
+          </label>
+          <p id="sweepMissingProxyHelp" class="field-help sweep-form__help">Без дозволу запити обходу йдуть лише напряму.</p>
+          <button id="sweepMissingStart" class="btn btn--primary" type="button" disabled>Запустити</button>
+          <button id="sweepMissingPause" class="btn" type="button" disabled>Призупинити</button>
+          <button id="sweepMissingSave" class="btn" type="submit" disabled>Застосувати параметри</button>
+          <p id="sweepMissingHint" class="address-form__hint" role="status"></p>
+        </form>
+      </section>
+    </div>
+    <p class="muted small sweep-note">Пауза діє між запитами кожного завдання; спільна черга джерела, мінімальний інтервал запитів і спільна пауза джерела після збою звичайної перевірки діють додатково. Збої запитів обходу вмикають лише власні паузу й сповільнення обходу: звичайне опитування адрес через них не зупиняється. Без дозволу на проксі запити обходу йдуть лише напряму, а поки сесія джерела працює через проксі, обхід чекає й раз на 30 хв пробує прямий канал. Параметри можна змінювати на ходу: нова пауза й період діють одразу.</p>
+    <div class="card address-card">
+      <h3>Усі джерела</h3>
+      <p class="muted small">Обхід кожного джерела працює незалежно. «Відкрити» перемикає джерело в шапці сторінки.</p>
+      <div class="scroll">
+        <table class="grid grid--simple" id="sweepSources"></table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Історія -->
+  <section class="panel" data-panel="changes" id="panel-changes" role="tabpanel" aria-labelledby="tab-changes">
+    <div class="panel__head">
+      <div>
+        <h2>Історія змін</h2>
+        <p class="panel__lead">Зміни отриманих графіків і повідомлень постачальника.</p>
+      </div>
+      <div class="panel__filters">
+        <label class="field">
+          <span>Розділ</span>
+          <select id="chSection">
+            <option value="">усі</option>
+            <option value="preset_schedule">тижневий графік</option>
+            <option value="fact_schedule">фактичний графік</option>
+            <option value="messages">повідомлення</option>
+            <option value="flags">прапорці</option>
+            <option value="meta">перший знімок</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Черга або об’єкт зміни</span>
+          <input id="chGroup" class="input" list="chGroupOptions" placeholder="усі" autocomplete="off">
+          <datalist id="chGroupOptions"></datalist>
+        </label>
+        <label class="field">
+          <span>Період</span>
+          <select id="chHours">
+            <option value="1">година</option>
+            <option value="6">6 годин</option>
+            <option value="24" selected>доба</option>
+            <option value="168">тиждень</option>
+            <option value="720">місяць</option>
+          </select>
+        </label>
+      </div>
+    </div>
+    <p class="muted" id="chEmpty">Завантаження…</p>
+    <div class="scroll scroll--tall">
+      <table class="grid grid--simple" id="chTable"></table>
+    </div>
+  </section>
+
+  <!-- Знімок даних -->
+  <section class="panel" data-panel="raw" id="panel-raw" role="tabpanel" aria-labelledby="tab-raw">
+    <div class="panel__head">
+      <div>
+        <h2>Знімок даних</h2>
+        <p class="panel__lead">Збережений JSON постачальника для перевірки й налагодження.</p>
+      </div>
+      <label class="field">
+        <span>Знімок</span>
+        <select id="rawSnap" class="input--slim"></select>
+      </label>
+    </div>
+    <div class="tabs tabs--sub" id="rawTabs">
+      <button class="tab is-active" type="button" data-raw="summary">Зведення</button>
+      <button class="tab" type="button" data-raw="streets">Вулиці</button>
+      <button class="tab" type="button" data-raw="preset">Тижневий графік</button>
+      <button class="tab" type="button" data-raw="fact">Фактичний графік</button>
+      <button class="tab" type="button" data-raw="messages">Повідомлення</button>
+    </div>
+    <div id="rawOut" class="scroll scroll--tall"><pre class="code"></pre></div>
+  </section>
+
+  <!-- Проксі -->
+  <section class="panel" data-panel="proxy" id="panel-proxy" role="tabpanel" aria-labelledby="tab-proxy">
+    <div class="panel__head">
+      <div>
+        <h2>Проксі-канали й ProxyHub</h2>
+        <p class="panel__lead">Основний канал (домашній проксі) та резервний пул свіжих проксі через <code>proxy.example.invalid</code>.</p>
+      </div>
+      <button id="proxyCheckBtn" class="btn btn--primary" type="button">Перевірити зв’язок</button>
+    </div>
+    <p id="proxyManagedNotice" class="alert alert--info" hidden>Основний проксі керується через конфігурацію служби (<code>POWER_PROVIDER_PROXY_REQUIRED=1</code>). Поля нижче доступні лише для перегляду.</p>
+    <div class="card address-card">
+      <h3 id="proxyPrimaryTitle">Основний проксі</h3>
+      <p class="muted small">Пріоритетний протокол — SOCKS5 з віддаленим резолвінгом DNS (<code>socks5h://</code>), запасний на тому ж порту — HTTP/CONNECT. Проксі з логіном і паролем додайте в пул та виберіть «Зробити основним».</p>
+      <form id="proxyForm" class="address-form" aria-labelledby="proxyPrimaryTitle" novalidate>
+        <label class="field">
+          <span>Стан</span>
+          <select id="proxyEnabled" name="enabled">
+            <option value="1">Увімкнено</option>
+            <option value="0">Вимкнено</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Хост / IP</span>
+          <input id="proxyHost" name="host" class="input" placeholder="192.168.0.2" value="192.168.0.2" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" required>
+        </label>
+        <label class="field">
+          <span>Порт</span>
+          <input id="proxyPort" name="port" class="input" type="number" min="1" max="65535" placeholder="1086" value="1086" autocomplete="off" required>
+        </label>
+        <label class="field">
+          <span>Протокол</span>
+          <select id="proxyType" name="proxy_type">
+            <option value="socks5h">SOCKS5h (віддалений DNS + авто HTTP)</option>
+            <option value="socks4">SOCKS4 / SOCKS4a</option>
+            <option value="auto">Автовизначення (socks5h → socks4 → http)</option>
+            <option value="http">HTTP / HTTPS (CONNECT)</option>
+          </select>
+        </label>
+        <button id="proxySaveBtn" class="btn btn--primary" type="submit">Зберегти</button>
+        <p id="proxyFormHint" class="address-form__hint" role="status"></p>
+      </form>
+    </div>
+    <div id="proxyHealthBox" class="card proxy-health" aria-live="polite">
+      <p class="muted">Натисніть «Перевірити зв’язок», щоб визначити поточний зовнішній IP та час відгуку через <code>https://api.ipify.org</code>.</p>
+    </div>
+    <div id="proxyHubCard" class="card address-card">
+      <div class="panel__head">
+        <div>
+          <h3 id="proxyHubTitle">ProxyHub (резервний пул свіжих проксі)</h3>
+          <p class="muted small">Зовнішній сервіс <code>proxy.example.invalid</code> із API-ключем: автоматичний каскад країн (<code>UA → PL,DE,NL,CZ,RO → будь-яка</code>), жива перевірка проксі та зворотний зв’язок за статистикою використання.</p>
+        </div>
+        <button id="proxyHubCheckBtn" class="btn btn--sm btn--primary" type="button">Перевірити ProxyHub</button>
+      </div>
+      <p id="proxyHubManagedNotice" class="alert alert--info" hidden>Параметри ProxyHub зафіксовані у конфігурації служби (<code>POWER_PROVIDER_PROXY_REQUIRED=1</code>).</p>
+      <div id="proxyHubSummary" class="legend"></div>
+      <div id="proxyHubHealthBox" class="proxy-hub-health" role="status"></div>
+      <form id="proxyHubForm" class="address-form" aria-labelledby="proxyHubTitle" novalidate>
+        <label class="field">
+          <span>Стан</span>
+          <select id="proxyHubEnabled" name="hub_enabled">
+            <option value="1">Увімкнено</option>
+            <option value="0">Вимкнено</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Режим</span>
+          <select id="proxyHubMode" name="hub_mode">
+            <option value="fallback">Резерв (після домашнього проксі)</option>
+            <option value="primary">Основний (без домашнього)</option>
+            <option value="off">Вимкнено</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Адреса API</span>
+          <input id="proxyHubUrl" name="hub_url" class="input" type="url" placeholder="https://proxy.example.invalid" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" required>
+        </label>
+        <label class="field">
+          <span>API-ключ (<code>phk_…</code>)</span>
+          <input id="proxyHubApiKey" name="hub_api_key" class="input" type="password" autocomplete="new-password" placeholder="Залиште порожнім, щоб зберегти поточний">
+        </label>
+        <label class="field">
+          <span>Каскад країн (через кому)</span>
+          <input id="proxyHubCountries" name="hub_countries" class="input" placeholder="UA,PL,DE,NL,CZ,RO" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+        </label>
+        <label class="field">
+          <span>Протоколи</span>
+          <input id="proxyHubProtocols" name="hub_protocols" class="input" placeholder="socks5,http,https" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+        </label>
+        <label class="field">
+          <span>Анонімність</span>
+          <select id="proxyHubAnonymity" name="hub_anonymity">
+            <option value="">Будь-яка</option>
+            <option value="elite">Elite</option>
+            <option value="anonymous">Anonymous</option>
+          </select>
+        </label>
+        <label class="check">
+          <input id="proxyHubAllowAny" name="hub_allow_any" type="checkbox" checked>
+          <span>Дозволити резерв із будь-якої країни, якщо цільові недоступні</span>
+        </label>
+        <button id="proxyHubSaveBtn" class="btn btn--primary" type="submit">Зберегти ProxyHub</button>
+        <p id="proxyHubFormHint" class="address-form__hint" role="status"></p>
+      </form>
+    </div>
+    <div id="proxyLegacyCard" class="card address-card">
+      <div class="panel__head">
+        <div>
+          <h3>Локальний пул проксі (legacy)</h3>
+          <p class="muted small">Імпортуйте власні проксі або додайте їх вручну. Автоматичний пошук додає українські проксі (UA), перевіряє доступність і швидкість та формує рейтинг. Якщо основний проксі недоступний, запити йдуть через найкращі активні проксі з пулу.</p>
+        </div>
+        <button id="proxyPoolScanBtn" class="btn btn--sm btn--primary" type="button">Оновити пул зараз</button>
+      </div>
+      <p id="proxyLegacyDisabledNotice" class="muted small" hidden>Фоновий сканер локального пулу вимкнено, оскільки активний ProxyHub.</p>
+      <div id="proxyPoolSummary" class="legend" aria-live="polite"></div>
+      <form id="proxyPoolImportForm" class="address-form proxy-import" novalidate>
+        <label class="field proxy-import__source">
+          <span>Імпортувати список або посилання Webshare</span>
+          <textarea id="proxyPoolImportText" class="input" rows="6" placeholder="proxy.example:8080:username:password&#10;http://username:password@proxy.example:8080" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="proxyPoolImportHelp" required></textarea>
+          <span id="proxyPoolImportHelp" class="muted small">Один проксі на рядок: host:port, host:port:username:password або URL проксі. Можна вставити посилання на список Webshare. Доступність перевірятиметься у фоні після імпорту.</span>
+        </label>
+        <label class="field">
+          <span>Протокол для адрес без схеми</span>
+          <select id="proxyPoolImportProtocol">
+            <option value="http" selected>HTTP / CONNECT</option>
+            <option value="socks5h">SOCKS5h</option>
+            <option value="socks4">SOCKS4 / SOCKS4a</option>
+            <option value="auto">Автовизначення</option>
+          </select>
+        </label>
+        <button id="proxyPoolImportBtn" class="btn btn--primary" type="submit">Імпортувати в пул</button>
+        <p id="proxyPoolImportHint" class="address-form__hint" role="status" aria-live="polite"></p>
+        <ul id="proxyPoolImportErrors" class="proxy-import__errors" aria-label="Помилки рядків імпорту" hidden></ul>
+      </form>
+      <form id="proxyPoolAddForm" class="address-form" novalidate>
+        <label class="field">
+          <span>Додати проксі вручну (хост / IP)</span>
+          <input id="proxyPoolAddHost" class="input" placeholder="Наприклад, 185.x.x.x" autocomplete="off" required>
+        </label>
+        <label class="field">
+          <span>Порт</span>
+          <input id="proxyPoolAddPort" class="input" type="number" min="1" max="65535" placeholder="1080" autocomplete="off" required>
+        </label>
+        <label class="field">
+          <span>Протокол</span>
+          <select id="proxyPoolAddProtocol">
+            <option value="auto" selected>Авто (socks5h → socks4 → http)</option>
+            <option value="socks5h">SOCKS5h</option>
+            <option value="socks4">SOCKS4 / SOCKS4a</option>
+            <option value="http">HTTP / CONNECT</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Логін (необов’язково)</span>
+          <input id="proxyPoolAddUsername" class="input" autocomplete="off" autocapitalize="off" spellcheck="false">
+        </label>
+        <label class="field">
+          <span>Пароль</span>
+          <input id="proxyPoolAddPassword" class="input" type="password" autocomplete="new-password">
+        </label>
+        <button id="proxyPoolAddBtn" class="btn" type="submit">Додати в пул</button>
+        <p id="proxyPoolAddHint" class="address-form__hint" role="status"></p>
+      </form>
+      <p id="proxyPoolEmpty" class="muted">Пул проксі порожній або ще оновлюється у фоні.</p>
+      <div class="scroll scroll--tall">
+        <table class="grid grid--simple" id="proxyPoolTable"></table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Віддалені воркери. Стан оновлюється кожні 5 с, тому без aria-live на контейнері карток. -->
+  <section class="panel" data-panel="workers" id="panel-workers" role="tabpanel" aria-labelledby="tab-workers">
+    <div class="panel__head">
+      <div>
+        <h2>Віддалені воркери</h2>
+        <p class="panel__lead">Розподілене виконання завдань headless Chromium із динамічним захистом від перевантаження RAM та swap.</p>
+      </div>
+      <button id="workersReloadBtn" class="btn btn--sm" type="button">Оновити стан</button>
+    </div>
+    <div id="workersSummary" class="legend"></div>
+    <p id="workersEmpty" class="muted">Завантаження стану воркерів…</p>
+    <div id="workersList" class="workers-grid"></div>
+  </section>
+
+  <!-- Логи запитів -->
+  <section class="panel" data-panel="logs" id="panel-logs" role="tabpanel" aria-labelledby="tab-logs">
+    <div class="panel__head">
+      <div>
+        <h2>Логи запитів до постачальників</h2>
+        <p class="panel__lead">Усі звернення до ДТЕК, Миколаївобленерго та резервних джерел: проблеми, причини відмов і спроби через проксі.</p>
+      </div>
+      <div class="panel__filters">
+        <div class="field">
+          <span>Джерело</span>
+          <details class="multi-combo" id="logsScopeWrap">
+            <summary class="input multi-combo__toggle" id="logsScopeSummary" data-placeholder="усі джерела">усі джерела</summary>
+            <div class="multi-combo__menu">
+              <div class="multi-combo__actions">
+                <button type="button" class="multi-combo__action" data-action="all">Усі</button>
+                <button type="button" class="multi-combo__action" data-action="clear">Скинути</button>
+              </div>
+              <div class="multi-combo__options" id="logsScope">
+                <label class="multi-combo__option"><input type="checkbox" value="dtek-kyiv"><span>Київ (ДТЕК)</span></label>
+                <label class="multi-combo__option"><input type="checkbox" value="dtek-kyiv-oblast"><span>Київська обл.</span></label>
+                <label class="multi-combo__option"><input type="checkbox" value="dtek-dnipro"><span>Дніпро</span></label>
+                <label class="multi-combo__option"><input type="checkbox" value="dtek-odesa"><span>Одеса</span></label>
+                <label class="multi-combo__option"><input type="checkbox" value="dtek-donetsk"><span>Донецьк</span></label>
+                <label class="multi-combo__option"><input type="checkbox" value="mykolaiv"><span>Миколаїв</span></label>
+                <label class="multi-combo__option"><input type="checkbox" value="proxy"><span>Проксі / пул</span></label>
+              </div>
+            </div>
+          </details>
+        </div>
+        <div class="field">
+          <span>Канал</span>
+          <details class="multi-combo" id="logsChannelWrap">
+            <summary class="input multi-combo__toggle" id="logsChannelSummary" data-placeholder="усі канали">усі канали</summary>
+            <div class="multi-combo__menu">
+              <div class="multi-combo__actions">
+                <button type="button" class="multi-combo__action" data-action="all">Усі</button>
+                <button type="button" class="multi-combo__action" data-action="clear">Скинути</button>
+              </div>
+              <div class="multi-combo__options" id="logsChannel">
+                <label class="multi-combo__option"><input type="checkbox" value="direct"><span>Прямий канал</span></label>
+                <label class="multi-combo__option"><input type="checkbox" value="proxy"><span>Через проксі</span></label>
+                <label class="multi-combo__option"><input type="checkbox" value="proxyhub"><span>ProxyHub</span></label>
+                <label class="multi-combo__option"><input type="checkbox" value="remote-worker"><span>Віддалений воркер</span></label>
+                <label class="multi-combo__option"><input type="checkbox" value="fallback"><span>Резерв (GitHub / YASNO)</span></label>
+              </div>
+            </div>
+          </details>
+        </div>
+        <div class="field">
+          <span>Статус</span>
+          <details class="multi-combo" id="logsStatusWrap">
+            <summary class="input multi-combo__toggle" id="logsStatusSummary" data-placeholder="усі статуси">усі статуси</summary>
+            <div class="multi-combo__menu">
+              <div class="multi-combo__actions">
+                <button type="button" class="multi-combo__action" data-action="all">Усі</button>
+                <button type="button" class="multi-combo__action" data-action="clear">Скинути</button>
+              </div>
+              <div class="multi-combo__options" id="logsStatus">
+                <label class="multi-combo__option"><input type="checkbox" value="error"><span>Помилки</span></label>
+                <label class="multi-combo__option"><input type="checkbox" value="retry"><span>Перехід на проксі / повтор</span></label>
+                <label class="multi-combo__option"><input type="checkbox" value="ok"><span>Успішні</span></label>
+              </div>
+            </div>
+          </details>
+        </div>
+        <div class="field">
+          <span>Операція</span>
+          <details class="multi-combo" id="logsOperationWrap">
+            <summary class="input multi-combo__toggle" id="logsOperationSummary" data-placeholder="усі типи">усі типи</summary>
+            <div class="multi-combo__menu">
+              <div class="multi-combo__actions">
+                <button type="button" class="multi-combo__action" data-action="all">Усі</button>
+                <button type="button" class="multi-combo__action" data-action="clear">Скинути</button>
+              </div>
+              <div class="multi-combo__options" id="logsOperation">
+                <label class="multi-combo__option"><input type="checkbox" value="schedule"><span>Графік регіону</span></label>
+                <label class="multi-combo__option"><input type="checkbox" value="address_lookup"><span>Будинки / адреса (AJAX)</span></label>
+                <label class="multi-combo__option"><input type="checkbox" value="catalog"><span>Довідник вулиць</span></label>
+                <label class="multi-combo__option"><input type="checkbox" value="fallback_schedule"><span>Резерв графіка</span></label>
+                <label class="multi-combo__option"><input type="checkbox" value="group_lookup"><span>Пошук черги (YASNO)</span></label>
+                <label class="multi-combo__option"><input type="checkbox" value="healthcheck"><span>Перевірка проксі</span></label>
+                <label class="multi-combo__option"><input type="checkbox" value="proxy_pool_scan"><span>Оновлення пулу UA-проксі</span></label>
+                <label class="multi-combo__option"><input type="checkbox" value="proxy_transport"><span>Транспорт проксі</span></label>
+              </div>
+            </div>
+          </details>
+        </div>
+        <button id="logsResetFiltersBtn" class="btn btn--sm" type="button">Скинути</button>
+        <button id="logsRefreshBtn" class="btn btn--sm" type="button">Оновити</button>
+        <button id="logsClearBtn" class="btn btn--sm btn--danger" type="button">Очистити буфер</button>
+      </div>
+    </div>
+    <div id="logsSummary" class="legend" aria-live="polite"></div>
+    <p class="muted" id="logsEmpty">Завантаження…</p>
+    <div class="scroll scroll--tall">
+      <table class="grid grid--simple" id="logsTable"></table>
+    </div>
+  </section>
+
+</main>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="common.js?v=4"></script>
+<script src="app.js?v=15"></script>
+</body>
+</html>

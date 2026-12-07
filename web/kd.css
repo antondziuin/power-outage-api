@@ -1,0 +1,198 @@
+/* Сторінка Київ Digital. Спільні стилі — styles.css та client.css. */
+
+.kd-main { max-width: 1160px; }
+.kd-page .topbar__in { max-width: 1160px; }
+.kd-page .client-hero { max-width: 760px; padding: 36px 0 28px; }
+.kd-page .client-hero .eyebrow { margin-bottom: 8px; color: var(--accent-text); }
+.kd-page .client-hero h1 { font-size: 30px; }
+.kd-page .client-lead { max-width: 700px; }
+.kd-layout { gap: 20px; }
+.kd-layout:has(#searchCard:not([hidden])) {
+  grid-template-columns: minmax(320px, .8fr) minmax(0, 1.2fr);
+}
+.kd-sections { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; margin-top: 20px; }
+.kd-sections:has(#subsSection:not([hidden])) {
+  grid-template-columns: minmax(320px, .8fr) minmax(0, 1.2fr);
+}
+.kd-page .client-form { min-width: 0; padding: 24px; }
+.kd-account__body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.kd-account:has(#kdAuthForm[hidden]) .kd-account__body { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.kd-account__controls { min-width: 0; }
+
+.kd-card__head {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+  margin-bottom: 20px;
+}
+.kd-card__title { margin: 0; font-size: 18px; letter-spacing: -.01em; }
+.kd-card__description { margin: 5px 0 0; color: var(--muted); font-size: 13px; }
+
+/* ---------- пілюля стану ---------- */
+
+.kd-pill {
+  flex: none; padding: 5px 10px; border-radius: 999px;
+  background: var(--surface-2); color: var(--text-2);
+  font-size: 12px; font-weight: 650; white-space: nowrap;
+}
+.kd-pill.is-ok { background: var(--ok-soft); color: var(--ok); }
+.kd-pill.is-warn { background: var(--warn-soft); color: var(--warn); }
+.kd-pill.is-error { background: var(--danger-soft); color: var(--danger); }
+
+/* ---------- таблиця стану ---------- */
+
+.kd-status {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 14px;
+  margin: 0; padding: 6px 14px; background: var(--surface-2);
+  border: 1px solid var(--line); border-radius: var(--radius-sm); font-size: 13px;
+}
+.kd-status dt, .kd-status dd { padding: 9px 0; border-bottom: 1px solid var(--line); }
+.kd-status dt { color: var(--muted); }
+.kd-status dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.kd-status dt:last-of-type, .kd-status dd:last-of-type { border-bottom: 0; }
+
+/* ---------- форма авторизації ---------- */
+
+.kd-auth-row { display: flex; align-items: end; gap: 12px; margin-top: 16px; flex-wrap: wrap; }
+.kd-auth-row:first-child { margin-top: 0; }
+.kd-auth-row__phone { flex: 1 1 220px; min-width: 0; }
+.kd-auth-row .btn { flex: 0 0 auto; min-height: 44px; }
+.kd-page .input { width: 100%; min-width: 0; min-height: 44px; font-size: 15px; }
+#kdCode { letter-spacing: .12em; font-variant-numeric: tabular-nums; }
+#kdAuthHint { margin-top: 14px; line-height: 1.6; }
+#kdLogoutRow { justify-content: flex-end; margin-top: 0; }
+#kdLogoutRow .btn { min-height: 36px; padding: 7px 10px; }
+.kd-captcha {
+  margin-top: 16px; padding: 14px 16px;
+  background: var(--warn-soft); border: 1px solid var(--warn); border-radius: var(--radius-sm);
+}
+.kd-captcha h3 { margin: 0; font-size: 15px; }
+.kd-captcha p { margin: 8px 0; font-size: 13.5px; overflow-wrap: anywhere; }
+.kd-captcha__widget { min-width: 0; max-width: 100%; margin-top: 14px; overflow-x: auto; }
+.kd-captcha__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.kd-captcha__actions .btn { white-space: normal; text-align: center; }
+.kd-captcha__manual { margin-top: 14px; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--warn) 25%, transparent); font-size: 13px; }
+.kd-captcha__manual summary { cursor: pointer; color: var(--text-2); }
+.kd-captcha__manual textarea { width: 100%; resize: vertical; overflow-wrap: anywhere; }
+.kd-captcha__manual > .btn { margin-top: 10px; }
+
+/* ---------- пошук адрес ---------- */
+
+.kd-found { margin-top: 8px; width: 100%; }
+#kdStreetQuery, #kdAoQuery { width: 100%; }
+.kd-search .client-step:last-child { grid-column: 1 / -1; }
+.kd-search .client-form__footer { align-items: flex-start; gap: 12px; margin-top: 20px; }
+.kd-search .client-form__footer .btn { min-height: 44px; }
+.kd-search .client-form__footer .client-note { flex-basis: 100%; line-height: 1.6; }
+
+.kd-panel { padding: 24px; min-width: 0; gap: 16px; }
+.kd-panel .kd-panel__head {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start; gap: 12px; min-height: 68px;
+}
+.kd-panel__title { min-width: 0; }
+.kd-panel .client-section__head h3 { margin: 0; }
+.kd-panel .client-section__head .kd-card__description { margin-top: 5px; }
+.kd-empty {
+  display: grid; place-items: center; min-height: 124px; margin: 4px 0 0;
+  padding: 24px; text-align: center; line-height: 1.7;
+  border: 1px dashed var(--line-strong); border-radius: var(--radius-sm); background: var(--surface-2);
+}
+
+/* ---------- підписки ---------- */
+
+.kd-subs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.kd-sub {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px;
+  align-items: start; padding: 14px 16px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm);
+}
+.kd-sub__title { font-weight: 650; overflow-wrap: anywhere; }
+.kd-sub__meta { grid-column: 1; min-width: 0; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.kd-sub__status { font-weight: 600; }
+.kd-sub__status--off { color: var(--danger); }
+.kd-sub__actions {
+  grid-row: 1 / span 2; grid-column: 2;
+  display: flex; flex-direction: column; align-items: end; gap: 6px;
+}
+.kd-sub__actions .check { font-size: 12.5px; }
+.kd-sub__remove { font-size: 12.5px; color: var(--danger); background: none; border: 0; cursor: pointer; padding: 2px 0; }
+.kd-sub__remove:hover { text-decoration: underline; }
+.kd-sub.is-pending { opacity: .55; pointer-events: none; }
+.kd-sections .kd-sub { grid-template-columns: minmax(0, 1fr); }
+.kd-sections .kd-sub__actions {
+  grid-row: auto; grid-column: 1; flex-direction: row; align-items: center;
+  flex-wrap: wrap; gap: 10px 12px; margin-top: 8px;
+}
+
+/* ---------- push-стрічка ---------- */
+
+.kd-live { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; color: var(--muted); }
+.kd-pushes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.kd-pushes:empty, .kd-subs:empty { display: none; }
+.kd-push {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px;
+  align-items: baseline; padding: 12px 16px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm);
+}
+.kd-push.is-fresh { border-color: var(--accent); }
+.kd-push__head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.kd-push__title { min-width: 0; font-weight: 650; overflow-wrap: anywhere; }
+.kd-push__text { grid-column: 1; margin: 8px 0; font-size: 13.5px; color: var(--text-2); overflow-wrap: anywhere; }
+.kd-push__meta { grid-column: 1 / span 2; margin-top: 6px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.kd-push details { grid-column: 1 / span 2; }
+.kd-push summary { font-size: 12px; color: var(--muted); cursor: pointer; }
+.kd-push pre {
+  margin: 8px 0 0; padding: 10px 12px; border-radius: var(--radius-sm);
+  background: var(--surface-2); font-size: 12px; overflow-x: auto;
+}
+
+.kd-kind {
+  flex: none; padding: 2px 9px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 700; white-space: nowrap;
+}
+.kd-kind--blackout { background: var(--danger-soft); color: var(--danger); }
+.kd-kind--air { background: var(--warn-soft); color: var(--warn); }
+.kd-kind--schedule { background: var(--warn-soft); color: var(--warn); }
+.kd-kind--widget { background: var(--accent-soft); color: var(--accent-text); }
+.kd-kind--other { background: var(--surface-2); color: var(--text-2); }
+.kd-push__time { font-size: 12px; color: var(--muted); white-space: nowrap; }
+
+@media (max-width: 860px) {
+  .kd-layout:has(#searchCard:not([hidden])) { grid-template-columns: minmax(0, 1fr); }
+  .kd-sections:has(#subsSection:not([hidden])) { grid-template-columns: minmax(0, 1fr); }
+  .kd-panel .kd-panel__head { min-height: 0; }
+  .kd-account:has(#kdAuthForm[hidden]) .kd-account__body { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+}
+
+@media (max-width: 640px) {
+  .kd-page .client-hero { padding: 24px 0 20px; }
+  .kd-page .client-hero h1 { font-size: 25px; }
+  .kd-page .client-form, .kd-panel { padding: 18px; }
+  .kd-card__head { flex-wrap: wrap; margin-bottom: 16px; }
+  .kd-panel .kd-panel__head { grid-template-columns: minmax(0, 1fr); }
+  .kd-account__body, .kd-account:has(#kdAuthForm[hidden]) .kd-account__body { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .kd-auth-row { flex-direction: column; align-items: stretch; gap: 10px; }
+  .kd-auth-row__phone { flex-basis: auto; }
+  .kd-page .input { font-size: 16px; }
+  #kdLogoutRow { align-items: flex-start; }
+  .kd-search .client-form__footer .btn { width: 100%; }
+  .kd-empty { min-height: 110px; padding: 20px 16px; }
+  .kd-sub { grid-template-columns: minmax(0, 1fr); }
+  .kd-sub__actions { grid-row: auto; grid-column: 1; flex-direction: row; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
+  .kd-push { grid-template-columns: minmax(0, 1fr); gap: 5px; padding: 14px; }
+  .kd-push__time { grid-row: 2; grid-column: 1; }
+  .kd-push__meta, .kd-push details { grid-column: 1; }
+}
+
+@media (max-width: 400px) {
+  .kd-page .topbar__in { padding-inline: 12px; }
+  .kd-page .brand__title { font-size: 14px; }
+  .kd-page .brand__sub { font-size: 11.5px; }
+  .kd-back-label { display: none; }
+  /* Квадратною стає лише стрілка «До адмінки»; «Вийти» лишається з підписом. */
+  .kd-page .topbar__end > .btn { min-height: 36px; }
+  .kd-page .topbar__end > .kd-back { width: 36px; padding: 0; font-size: 16px; }
+  .kd-main { padding-inline: 12px; }
+  .kd-page .client-form, .kd-panel { padding: 14px; }
+  .kd-status { gap: 0 10px; padding-inline: 10px; font-size: 12px; }
+  .kd-captcha { padding: 12px 0; border-inline: 0; border-radius: 0; background: transparent; }
+}

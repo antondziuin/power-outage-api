@@ -1,0 +1,25 @@
+[Unit]
+Description=Power Outage API Remote Browser Worker (dtek-remote-worker)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=power-worker
+Group=power-worker
+WorkingDirectory=/var/lib/dtek-remote-worker
+EnvironmentFile=/etc/power-outage-api/worker.env
+ExecStart=/opt/power-outage-api/bin/dtek-remote-worker
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/dtek-remote-worker
+
+[Install]
+WantedBy=multi-user.target

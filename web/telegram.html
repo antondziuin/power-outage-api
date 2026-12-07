@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<title>Мої адреси · DTEK Power</title>
+<script src="https://telegram.org/js/telegram-web-app.js?64"></script>
+<link rel="stylesheet" href="styles.css?v=8">
+<link rel="stylesheet" href="telegram.css?v=4">
+</head>
+<body class="tg-page">
+<main class="tg-wrap">
+  <header class="tg-header">
+    <span class="tg-bolt" aria-hidden="true"><svg viewBox="0 0 32 32" focusable="false"><path d="M18 3 6 18h7.5L11 29l15-17h-8.5z" fill="currentColor"/></svg></span>
+    <div><h1>Мої адреси</h1><p id="tgIdentity" class="muted">Графіки відключень у Telegram</p></div>
+    <span id="tgQuota" class="badge" hidden></span>
+  </header>
+  <p id="tgStatus" class="tg-notice" role="status" aria-live="polite">Вхід через Telegram…</p>
+  <section id="tgOutside" class="tg-section" hidden>
+    <h2>Відкрийте застосунок у Telegram</h2>
+    <p>Бот підтвердить вашу особу автоматично. Пароль або номер телефону вводити не потрібно.</p>
+    <a class="btn btn--primary" href="https://t.me/example_power_bot" target="_blank" rel="noopener noreferrer">Відкрити @example_power_bot ↗</a>
+  </section>
+  <div id="tgWorkspace" hidden>
+    <section class="tg-section" aria-labelledby="tgAddressesTitle">
+      <div class="tg-section-head"><h2 id="tgAddressesTitle">Адреси для відстеження</h2><button id="tgReload" class="btn btn--sm" type="button">Оновити</button></div>
+      <p class="muted small">Сервер перевіряє графіки самостійно. «Оновити» показує збережений стан, без додаткового запиту до постачальника.</p>
+      <p id="tgEmpty" class="muted" hidden>Додайте свою першу адресу нижче.</p>
+      <div id="tgSubscriptions" class="tg-address-list"></div>
+    </section>
+    <section class="tg-section" aria-labelledby="tgAddTitle">
+      <h2 id="tgAddTitle">Додати адресу</h2>
+      <p id="tgLimitNote" class="muted small">За замовчуванням можна зберегти 3 адреси. Призупинені адреси також враховуються в ліміті.</p>
+      <form id="tgAddressForm" class="tg-form">
+        <label class="field"><span>Регіон і постачальник</span><select id="tgSource" required disabled><option value="">Завантаження…</option></select></label>
+        <label id="tgSettlementField" class="field" hidden><span>Населений пункт</span><select id="tgSettlement" disabled><option value="">Спочатку оберіть регіон</option></select></label>
+        <label id="tgStreetField" class="field"><span>Вулиця</span><select id="tgStreet" disabled><option value="">Спочатку оберіть регіон</option></select></label>
+        <label class="field"><span>Будинок</span><select id="tgBuilding" required disabled><option value="">Спочатку оберіть вулицю</option></select></label>
+        <label class="field"><span>Ваша назва адреси</span><input id="tgLabel" class="input" placeholder="Наприклад, дім або офіс" maxlength="100" autocomplete="off"></label>
+        <button id="tgAdd" class="btn btn--primary" type="submit" disabled>Додати адресу</button>
+        <p id="tgFormStatus" class="tg-notice" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+    <section class="tg-section" aria-labelledby="tgTokenTitle">
+      <h2 id="tgTokenTitle">Особистий токен API</h2>
+      <p class="muted small">Для Home Assistant, власного бота чи іншого клієнта. Токен відкриває лише ваші адреси. Зберігайте його як пароль.</p>
+      <p id="tgTokenStatus" class="small"></p>
+      <button id="tgIssueToken" class="btn" type="button">Створити токен</button>
+      <button id="tgRevokeToken" class="btn btn--danger" type="button" hidden>Відкликати токен</button>
+      <div id="tgTokenSecret" class="tg-secret" hidden>
+        <label class="field"><span>Показуємо токен лише один раз</span><input id="tgTokenValue" class="input" readonly spellcheck="false" autocomplete="off" aria-label="Новий особистий токен API"></label>
+        <div class="tg-actions"><button id="tgCopyToken" class="btn btn--sm" type="button">Копіювати</button><button id="tgHideToken" class="btn btn--sm" type="button">Приховати</button></div>
+        <p class="small muted">Якщо створите новий токен, попередній одразу перестане працювати.</p>
+      </div>
+      <details id="tgApiDocs" class="tg-help" open>
+        <summary>Документація API та перевірка запитів</summary>
+        <p class="small muted">Передавайте токен у заголовку <code>Authorization: Bearer &lt;токен&gt;</code>. Нижче одразу підставлено ваш токен і параметри адрес — оберіть маршрут або натисніть «Виконати запит», щоб побачити відповідь сервера прямо на сторінці.</p>
+        <div class="tg-api-console">
+          <div class="tg-form">
+            <label class="field"><span>Маршрут API</span><select id="tgApiEndpoint">
+              <option value="subscriptions" selected>GET /api/client/subscriptions — Мої адреси та графіки</option>
+              <option value="subscription_state">GET /api/client/subscriptions/{id}/state — Стан і графік однієї адреси</option>
+              <option value="subscription_detail">GET /api/client/subscriptions/{id} — Підписка та стан адреси за ID</option>
+              <option value="me">GET /api/client/me — Профіль і ліміт адрес</option>
+              <option value="sources">GET /api/client/sources — Доступні регіони та постачальники</option>
+              <option value="settlements">GET /api/client/address/settlements — Населені пункти регіону</option>
+              <option value="streets">GET /api/client/address/streets — Пошук вулиць у довіднику</option>
+              <option value="buildings">GET /api/client/address/buildings — Будинки на вулиці</option>
+              <option value="notifications">GET /api/client/notifications — Сповіщення про адреси</option>
+              <option value="mqtt">GET /api/client/mqtt — Параметри доступу MQTT</option>
+              <option value="subscribe">POST /api/client/subscriptions — Додати адресу</option>
+              <option value="update_subscription">PATCH /api/client/subscriptions/{id} — Змінити назву або призупинити адресу</option>
+              <option value="delete_subscription">DELETE /api/client/subscriptions/{id} — Видалити адресу</option>
+              <option value="ack_notification">POST /api/client/notifications/1/ack — Підтвердити прочитання сповіщення</option>
+            </select></label>
+            <label class="field"><span>Токен авторизації (Bearer)</span><input id="tgApiToken" class="input tg-mono" spellcheck="false" autocomplete="off" placeholder="Автоматично підставляється ваш токен"></label>
+            <p id="tgApiTokenNote" class="muted small"></p>
+            <label class="field"><span>Шлях і параметри запиту</span><input id="tgApiPath" class="input tg-mono" spellcheck="false" autocomplete="off"></label>
+            <label id="tgApiBodyField" class="field" hidden><span>Тіло запиту (JSON)</span><textarea id="tgApiBody" class="input tg-mono tg-textarea" rows="4" spellcheck="false"></textarea></label>
+          </div>
+          <div class="tg-actions">
+            <button id="tgApiRun" class="btn btn--primary btn--sm" type="button">Виконати запит</button>
+            <button id="tgCopyApiExample" class="btn btn--sm" type="button">Копіювати запит</button>
+          </div>
+          <pre id="tgApiExample"></pre>
+          <div id="tgApiResult" class="tg-api-result" hidden>
+            <p id="tgApiStatus" class="tg-notice" role="status" aria-live="polite"></p>
+            <pre id="tgApiResponse"></pre>
+          </div>
+        </div>
+        <h3 class="tg-subheading">Доступні маршрути API</h3>
+        <div id="tgApiEndpoints" class="tg-api-list"></div>
+      </details>
+    </section>
+    <section class="tg-section" aria-labelledby="tgMqttTitle">
+      <h2 id="tgMqttTitle">Оновлення без опитування API</h2>
+      <p class="small muted">MQTT доставляє зміни графіка до Home Assistant та IoT. Останній стан приходить також після перепідключення.</p>
+      <p id="tgMqttStatus" class="tg-notice" role="status"></p>
+      <dl id="tgMqttInfo" class="tg-info" hidden></dl>
+      <button id="tgMqttCredentials" class="btn" type="button" disabled>Створити доступ MQTT</button>
+      <button id="tgMqttRevoke" class="btn btn--danger" type="button" hidden>Відкликати доступ MQTT</button>
+      <div id="tgMqttSecret" class="tg-secret" hidden>
+        <label class="field"><span>Пароль MQTT — показуємо лише один раз</span><input id="tgMqttPassword" class="input" readonly spellcheck="false" autocomplete="off" aria-label="Новий пароль MQTT"></label>
+        <div class="tg-actions"><button id="tgCopyMqtt" class="btn btn--sm" type="button">Копіювати пароль</button><button id="tgHideMqtt" class="btn btn--sm" type="button">Приховати</button></div>
+        <p class="small muted">У Home Assistant додайте інтеграцію MQTT та вкажіть ці параметри. Доступ дозволяє читати лише ваші адреси. Новий пароль замінить попередній.</p>
+      </div>
+    </section>
+    <footer class="tg-footer">Київ Цифровий доступний адміністратору. <a href="/">Публічні графіки ↗</a></footer>
+  </div>
+</main>
+<script src="common.js?v=4"></script>
+<script src="telegram.js?v=4"></script>
+</body>
+</html>

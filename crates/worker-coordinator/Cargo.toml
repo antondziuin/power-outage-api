@@ -1,0 +1,38 @@
+[package]
+name = "worker-coordinator"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "Remote worker WSS registry, authentication, adaptive memory-aware job dispatcher, and Fetcher/AddressClient adapters for DTEK_Data"
+
+[dependencies]
+address-service-rs = { path = "../address-service-rs", features = ["port-only"] }
+config-rs = { path = "../config-rs", features = ["port-only"] }
+fetchers-rs = { path = "../fetchers-rs", features = ["port-only"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+getrandom = "0.3"
+indexmap = "2"
+log = "0.4"
+logs-rs = { path = "../logs-rs", features = ["port-only"] }
+proxy-rs = { path = "../proxy-rs", features = ["port-only"] }
+py-value = { path = "../py-value", features = ["bridge"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+subtle = "2"
+tokio = { version = "1", features = ["io-util", "macros", "rt", "sync", "time"] }
+tokio-tungstenite = { version = "0.29", default-features = false }
+worker-protocol = { path = "../worker-protocol" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"

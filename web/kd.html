@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Київ Digital · Графіки відключень</title>
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23f5d000'/%3E%3Cpath d='M18 5 8 18h6l-2 9 12-14h-7z' fill='%2311203e'/%3E%3C/svg%3E">
+<script src="theme.js?v=1"></script>
+<link rel="stylesheet" href="styles.css?v=8">
+<link rel="stylesheet" href="client.css?v=2">
+<link rel="stylesheet" href="kd.css?v=2">
+</head>
+<body class="kd-page">
+<header class="topbar">
+  <div class="wrap topbar__in">
+    <a class="brand" href="admin.html">
+      <span class="brand__logo" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M18 3 6 18h7.5L11 29l15-17h-8.5z" fill="currentColor"/></svg></span>
+      <span class="brand__text">
+        <span class="brand__title">Графіки відключень</span>
+        <span class="brand__sub">Сповіщення Kyiv Digital</span>
+      </span>
+    </a>
+    <div class="topbar__end">
+      <a class="btn btn--sm kd-back" href="admin.html" aria-label="До адмінки"><span aria-hidden="true">←</span><span class="kd-back-label">До адмінки</span></a>
+      <button id="adminLogout" class="btn btn--sm" type="button" title="Завершити сесію адміністратора">Вийти</button>
+      <button id="themeToggle" class="icon-btn theme-toggle" type="button" aria-label="Перемкнути тему">
+        <svg class="icon-moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 12.6A7 7 0 0 1 7.4 3.5a7 7 0 1 0 9.1 9.1Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        <svg class="icon-sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 1.8v2M10 16.2v2M1.8 10h2M16.2 10h2M4.2 4.2l1.4 1.4M14.4 14.4l1.4 1.4M4.2 15.8l1.4-1.4M14.4 5.6l1.4-1.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap client kd-main">
+  <section class="client-hero">
+    <p class="eyebrow">Київ Digital</p>
+    <h1>Сповіщення про відключення</h1>
+    <p class="client-lead">Увійдіть у свій акаунт, додайте адресу DTEK і переглядайте сповіщення та їхню історію в одному місці.</p>
+  </section>
+
+  <div class="client-layout kd-layout">
+    <section class="card client-form kd-account" id="authCard" aria-labelledby="kdAccountTitle">
+      <div class="kd-card__head">
+        <div>
+          <h2 class="kd-card__title" id="kdAccountTitle">Акаунт</h2>
+          <p class="kd-card__description">Авторизація та стан підключення</p>
+        </div>
+        <span class="kd-pill" id="kdAuthPill">завантаження…</span>
+      </div>
+      <div class="kd-account__body">
+        <dl class="kd-status" id="kdStatus" aria-live="polite"></dl>
+        <div class="kd-account__controls">
+          <form id="kdAuthForm" novalidate>
+            <div class="kd-auth-row">
+              <label class="field kd-auth-row__phone">
+                <span>Номер телефону</span>
+                <input id="kdPhone" class="input" type="tel" placeholder="+380XXXXXXXXX" autocomplete="tel" required>
+              </label>
+              <button id="kdSendCode" class="btn btn--primary" type="submit">Надіслати код</button>
+            </div>
+            <section id="kdCaptcha" class="kd-captcha" aria-labelledby="kdCaptchaTitle" hidden>
+              <h3 id="kdCaptchaTitle">Перевірка Kyiv Digital</h3>
+              <p id="kdCaptchaMessage" role="status"></p>
+              <p id="kdCaptchaHint">Пройдіть CAPTCHA нижче. Після перевірки сервер повторить ваш запит.</p>
+              <div id="kdCaptchaWidget" class="kd-captcha__widget"></div>
+              <div class="kd-captcha__actions">
+                <button id="kdCaptchaReload" class="btn btn--ghost" type="button" hidden>Оновити перевірку</button>
+              </div>
+              <p id="kdCaptchaProgress" class="client-status" role="status" hidden></p>
+              <details class="kd-captcha__manual">
+                <summary>Передати результат вручну</summary>
+                <p>Відкрийте офіційну сторінку та пройдіть CAPTCHA. Звичайна вкладка не передає результат серверу автоматично.</p>
+                <a id="kdCaptchaOpen" class="btn btn--ghost" target="_blank" rel="noopener noreferrer" hidden>Відкрити офіційну сторінку ↗</a>
+                <p>Після перевірки відкрийте консоль браузера на офіційній сторінці Kyiv Digital (F12), виконайте <code>grecaptcha.getResponse()</code> і скопіюйте отриманий рядок без лапок у поле нижче.</p>
+                <label class="field">
+                  <span>Результат CAPTCHA</span>
+                  <textarea id="kdCaptchaToken" class="input" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+                </label>
+                <button id="kdCaptchaSubmit" class="btn btn--ghost" type="button">Надіслати результат</button>
+              </details>
+            </section>
+            <div class="kd-auth-row" id="kdCodeRow" hidden>
+              <label class="field kd-auth-row__phone">
+                <span>Код з SMS</span>
+                <input id="kdCode" class="input" inputmode="numeric" placeholder="– – – –" autocomplete="one-time-code" maxlength="8">
+              </label>
+              <button id="kdVerify" class="btn btn--primary" type="button">Підтвердити</button>
+            </div>
+            <p id="kdAuthHint" class="client-note">Номер у форматі +380XXXXXXXXX. Код із SMS діє кілька хвилин. Після входу додайте адресу для сповіщень.</p>
+          </form>
+          <div class="kd-auth-row" id="kdLogoutRow" hidden>
+            <button id="kdLogout" class="btn btn--ghost" type="button">Вийти з акаунта</button>
+          </div>
+          <p id="kdAuthStatus" class="client-status" role="status" hidden></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card client-form kd-search" id="searchCard" aria-labelledby="kdSearchTitle" hidden>
+      <div class="kd-card__head">
+        <div>
+          <h2 class="kd-card__title" id="kdSearchTitle">Додати адресу DTEK</h2>
+          <p class="kd-card__description">Оберіть вулицю та будинок для сповіщень</p>
+        </div>
+      </div>
+      <form id="kdSearchForm" novalidate>
+        <ol class="client-steps">
+          <li class="client-step">
+            <label class="field">
+              <span class="client-step__label"><span class="client-step__num" aria-hidden="true"></span>Вулиця</span>
+              <input id="kdStreetQuery" class="input" placeholder="Напр., Хрещатик" autocomplete="off">
+            </label>
+            <select id="kdStreet" class="input kd-found" hidden disabled></select>
+          </li>
+          <li class="client-step">
+            <label class="field">
+              <span class="client-step__label"><span class="client-step__num" aria-hidden="true"></span>Будинок</span>
+              <input id="kdAoQuery" class="input" placeholder="Напр., 15 або 15а" autocomplete="off" disabled>
+            </label>
+            <select id="kdAo" class="input kd-found" hidden disabled></select>
+          </li>
+          <li class="client-step">
+            <label class="field">
+              <span class="client-step__label"><span class="client-step__num" aria-hidden="true"></span>Власна назва (необов’язково)</span>
+              <input id="kdLabel" class="input" placeholder="Напр., дім" maxlength="120" autocomplete="off">
+            </label>
+          </li>
+        </ol>
+        <div class="client-form__footer">
+          <button id="kdAdd" class="btn btn--primary" type="submit" disabled>Додати підписку</button>
+          <p class="client-note">Почніть із назви вулиці — від 2 літер. Для доданої адреси сповіщення вмикаються автоматично.</p>
+        </div>
+      </form>
+      <p id="kdSearchStatus" class="client-status" role="status" hidden></p>
+    </section>
+  </div>
+
+  <div class="kd-sections">
+    <section class="card client-section kd-panel" id="subsSection" aria-labelledby="kdSubsTitle" hidden>
+      <div class="client-section__head kd-panel__head">
+        <div class="kd-panel__title">
+          <h3 id="kdSubsTitle">Мої адреси</h3>
+          <p class="kd-card__description">Сповіщення за адресами</p>
+        </div>
+        <button id="kdSubsReload" class="btn btn--sm" type="button">Оновити список</button>
+      </div>
+      <p class="muted kd-empty" id="kdSubsEmpty" hidden>Поки немає адрес DTEK. Додайте першу адресу у формі вище.</p>
+      <ul class="kd-subs" id="kdSubsList"></ul>
+    </section>
+
+    <section class="card client-section kd-panel kd-pushes-section" aria-labelledby="kdPushesTitle">
+      <div class="client-section__head kd-panel__head">
+        <div class="kd-panel__title">
+          <h3 id="kdPushesTitle">Історія сповіщень</h3>
+          <p class="kd-card__description">Нові повідомлення з’являються тут автоматично</p>
+        </div>
+        <span class="kd-live" id="kdLive"><span class="status-dot" aria-hidden="true"></span><span id="kdLiveText">з’єднання…</span></span>
+      </div>
+      <p class="muted kd-empty" id="kdPushesEmpty" hidden>Ще немає сповіщень. Коли надійде перше повідомлення, воно збережеться в цій історії.</p>
+      <p class="client-status" id="kdPushesStatus" role="status" hidden></p>
+      <ul class="kd-pushes" id="kdPushes"></ul>
+    </section>
+  </div>
+</main>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="common.js?v=4"></script>
+<script src="kd.js?v=6"></script>
+</body>
+</html>

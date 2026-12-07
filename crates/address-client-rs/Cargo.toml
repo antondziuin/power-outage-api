@@ -1,0 +1,40 @@
+[package]
+name = "address-client-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "Rust port of `address_client.py` (scaffold copied from a rust-anything bridge: bridge refuses a unit whose only export is a class)"
+
+[lib]
+crate-type = ["rlib"]
+[dependencies]
+cdp = { path = "../cdp" }
+config-rs = { path = "../config-rs", features = ["port-only"] }
+fetchers-rs = { path = "../fetchers-rs", features = ["port-only"] }
+log = "0.4"
+logs-rs = { path = "../logs-rs", features = ["port-only"] }
+proxy-pool-rs = { path = "../proxy-pool-rs", features = ["port-only"] }
+proxy-rs = { path = "../proxy-rs", features = ["port-only"] }
+py-case = { path = "../py-case" }
+py-text = { path = "../py-text" }
+py-value = { path = "../py-value", features = ["bridge"] }
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py39"] }
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+
+[features]
+default = ["port-only"]
+port-only = []

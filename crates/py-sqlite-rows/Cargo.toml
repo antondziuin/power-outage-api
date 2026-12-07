@@ -1,0 +1,24 @@
+[package]
+name = "py-sqlite-rows"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "Rows of CPython 3.13 sqlite3 as Python values (==, hash, bool(), len(), repr()), the cursor's one-row lookahead with SQLite's result code kept, and sqlite_errorname, shared by the unit crates"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+py-text = { path = "../py-text" }
+py-value = { path = "../py-value", features = ["bridge"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<title>MCP · Адмінка</title>
+<script src="theme.js?v=1"></script>
+<link rel="stylesheet" href="styles.css?v=8">
+<link rel="stylesheet" href="telegram.css?v=4">
+<link rel="stylesheet" href="admin-mcp.css?v=2">
+</head>
+<body>
+<header class="topbar"><div class="wrap topbar__in">
+  <div class="brand"><span class="brand__text"><span class="brand__heading"><span class="brand__title">Графіки відключень</span><span class="admin-badge">адмінка</span></span><span class="brand__sub">Керування MCP</span></span></div>
+  <nav class="admin-nav users-nav" aria-label="Інші сторінки"><a class="admin-nav__link" href="admin">Графіки та адреси</a><a class="admin-nav__link" href="users">Користувачі Telegram</a><a class="admin-nav__link" href="./">Публічна сторінка</a></nav>
+  <button id="mcpLogout" class="btn btn--sm" type="button" data-mcp-control>Вийти</button>
+  <button id="themeToggle" class="btn btn--sm" type="button">Тема</button>
+</div></header>
+<main class="wrap users-page mcp-page">
+  <div class="users-head"><h1>MCP сервер</h1><span class="badge">Тільки читання</span></div>
+  <p class="muted small">Доступ до даних про відключення, адреси, графіки та історію через MCP. MCP не змінює дані й не запускає опитування постачальників. Для підключення створіть окремий обліковий запис MCP.</p>
+  <p id="mcpStatus" class="users-notice" role="status" aria-live="polite">Завантаження…</p>
+  <section class="tg-section" aria-labelledby="mcpServerTitle">
+    <div class="tg-section-head"><h2 id="mcpServerTitle">Доступ до сервера</h2><span id="mcpServerState" class="muted">Завантаження…</span></div>
+    <p>Вимкнення сервера припиняє доступ для всіх облікових записів. Новий сервер початково вимкнений.</p>
+    <button id="mcpToggle" class="btn" type="button" disabled data-mcp-control>Увімкнути MCP</button>
+    <div class="tg-help">
+      <label class="field"><span>Адреса MCP (Streamable HTTP)</span><input id="mcpEndpoint" class="input tg-mono" value="https://mcp.example.invalid/mcp" readonly spellcheck="false"></label>
+      <p class="small muted">Для повного доступу лише для читання вкажіть у клієнті цю адресу й заголовок <code>Authorization: Bearer &lt;токен MCP&gt;</code>. Кожен обліковий запис має власний токен, незалежний від входу в адмінку й інших токенів API.</p>
+      <p class="small muted">Режим «GPT-помічник» призначений для сервера помічника: токен зберігається лише на сервері, а кожен запит потребує підписаного контексту користувача. MCP перевіряє його актуальні права; звичайне підключення лише з токеном у цьому режимі не працює.</p>
+      <details class="tg-help"><summary>Приклад конфігурації клієнта</summary><pre id="mcpConfiguration"></pre></details>
+    </div>
+  </section>
+  <section id="mcpSecret" class="tg-section" aria-labelledby="mcpSecretTitle" hidden>
+    <h2 id="mcpSecretTitle">Новий токен MCP</h2>
+    <p id="mcpSecretAccount"></p>
+    <p class="small muted">Скопіюйте та збережіть токен зараз. Після закриття він більше не відображатиметься. Новий токен замінює попередній.</p>
+    <label class="field"><span>Токен</span><input id="mcpToken" class="input tg-mono" readonly autocomplete="off" spellcheck="false"></label>
+    <div class="tg-actions"><button id="mcpCopyToken" class="btn" type="button">Скопіювати токен</button><button id="mcpHideToken" class="btn" type="button">Закрити та приховати токен</button></div>
+  </section>
+  <section class="tg-section" aria-labelledby="mcpAccountsTitle">
+    <h2 id="mcpAccountsTitle">Облікові записи MCP</h2>
+    <p class="small muted">Усі активні облікові записи мають доступ лише для читання. Повний режим відкриває всі дозволені MCP дані, режим GPT-помічника обмежує дані правами конкретного користувача. Зміна режиму, вимкнення запису й заміна токена застосовуються одразу.</p>
+    <form id="mcpCreateForm" class="users-search mcp-create">
+      <label class="field"><span>Назва нового облікового запису</span><input id="mcpAccountName" class="input" name="name" maxlength="100" required autocomplete="off" placeholder="Наприклад, домашній помічник" disabled data-mcp-control></label>
+      <label class="field"><span>Режим доступу</span><select id="mcpAccountAccessMode" class="input" name="access_mode" disabled data-mcp-control><option value="full">Повний доступ лише для читання</option><option value="assistant">GPT-помічник (права користувача)</option></select></label>
+      <button id="mcpCreate" class="btn btn--primary" type="submit" disabled data-mcp-control>Створити обліковий запис</button>
+      <button id="mcpReload" class="btn" type="button" data-mcp-control>Оновити</button>
+    </form>
+    <div class="users-scroll" tabindex="0" role="region" aria-label="Облікові записи MCP, можна прокручувати горизонтально">
+      <table class="users-table mcp-table"><thead><tr><th scope="col">Обліковий запис</th><th scope="col">Активність</th><th scope="col">Доступ та дії</th></tr></thead><tbody id="mcpRows"></tbody></table>
+    </div>
+  </section>
+</main>
+<script src="common.js?v=4"></script>
+<script src="admin-mcp.js?v=2"></script>
+</body>
+</html>

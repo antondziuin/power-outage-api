@@ -1,0 +1,26 @@
+[package]
+name = "pydantic-compat"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "pydantic 2.12 (pydantic-core 2.41) model validation in Python mode on JSON values: strict fields, length limits, list limits, extra=forbid, after-validators, and ValidationError.errors() in pydantic's order"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+indexmap = "2"
+py-json = { path = "../py-json" }
+py-value = { path = "../py-value" }
+
+[dev-dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"

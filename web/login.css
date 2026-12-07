@@ -1,0 +1,49 @@
+/* Вхід адміністратора. Основа — styles.css: кольори теми беруться з її змінних. */
+
+.login-main {
+  display: flex; justify-content: center; align-items: flex-start;
+  padding-top: clamp(24px, 8vh, 72px); padding-bottom: 64px;
+}
+
+.login-card {
+  width: 100%; max-width: 420px; margin: 0; padding: 28px;
+  box-shadow: var(--shadow);
+}
+.login-card__icon {
+  display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 16px;
+  border-radius: 12px; background: var(--accent-soft); color: var(--accent-text);
+}
+.login-card__icon svg { width: 22px; height: 22px; }
+.login-card h1 { margin: 0 0 6px; font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
+.login-lead { margin: 0 0 20px; color: var(--muted); font-size: 13.5px; line-height: 1.55; }
+
+.login-form .field { gap: 7px; }
+.login-form .field > span:first-child { font-size: 13px; color: var(--text-2); }
+.login-form .input { width: 100%; min-width: 0; min-height: 44px; font-size: 15px; }
+.login-form .btn { width: 100%; margin-top: 16px; }
+
+/* Порожній рядок стану лишається в DOM: так зчитувачі екрана озвучують нові повідомлення. */
+.login-status {
+  margin: 14px 0 0; padding: 10px 12px; border-radius: var(--radius-sm);
+  background: var(--surface-2); color: var(--text-2); font-size: 13.5px; overflow-wrap: anywhere;
+}
+.login-status:empty { margin: 0; padding: 0; }
+.login-status.is-error { background: var(--danger-soft); color: var(--danger); }
+
+.login-hint {
+  margin: 20px 0 0; padding-top: 16px; border-top: 1px solid var(--line);
+  color: var(--muted); font-size: 12.5px; line-height: 1.6;
+}
+.login-hint code {
+  padding: 1px 5px; border-radius: 5px; background: var(--surface-2); color: var(--text-2);
+  font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace; font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.login-back { display: inline-block; margin-top: 14px; font-size: 13px; font-weight: 550; text-decoration: none; }
+.login-back:hover { text-decoration: underline; }
+
+@media (max-width: 640px) {
+  .login-card { padding: 20px; }
+  .login-card h1 { font-size: 20px; }
+  .login-form .input { font-size: 16px; }
+}

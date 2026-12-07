@@ -1,0 +1,27 @@
+[package]
+name = "net-guard"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "The one connect-and-resolve hook of every outbound client (ADR-033 D18): POWER_OUTBOUND=loopback refuses non-loopback addresses and name lookups other than localhost, with the error classes and texts of rust/harness/hermetic.py's network guard, and logs one `net-guard: ` line per refused attempt"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+py-net = { path = "../py-net" }
+py-text = { path = "../py-text" }
+tokio = { version = "1", features = ["net", "rt", "sync"] }
+
+[dev-dependencies]
+serde_json = "1"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "time"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"

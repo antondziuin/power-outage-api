@@ -1,0 +1,26 @@
+[package]
+name = "starlette-compat"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "Starlette 1.0.0, FastAPI 0.135.2 and uvicorn 0.42.0 response behaviour the front door copies byte for byte"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+md-5 = "0.10"
+py-json = { path = "../py-json" }
+py-text = { path = "../py-text" }
+
+[dev-dependencies]
+serde_json = "1"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"

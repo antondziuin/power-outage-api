@@ -1,0 +1,15 @@
+[workspace]
+resolver = "3"
+members = [
+    "apps/dtek-data-api",
+    "apps/dtek-remote-worker",
+    "crates/*",
+]
+
+[workspace.package]
+license = "GPL-3.0-only"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = "symbols"

@@ -1,0 +1,316 @@
+{
+ "assistant": [
+  {
+   "name": "get_access",
+   "description": "Read the verified current user's identity, role, permissions and server time. Never accepts an identity argument.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "list_sources",
+   "description": "List public electricity providers/regions and the last successful data checks. Use source_label in human answers; source IDs are for subsequent tool calls.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "resolve_location",
+   "description": "Resolve a town or region using the configured source and cached settlement catalogues. Use before declaring an area unsupported. unknown means unconfirmed, never unsupported. A matched source removes the need to ask the user for a provider. Does not poll providers.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10,
+      "default": 5
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "additionalProperties": false
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "get_operator_contacts",
+   "description": "Read reviewed official distribution-operator contacts for a verified source_id. Use the already selected address's source; never ask the user to repeat it. Phones are only returned when verified; not_available does not permit inventing contacts. No external request is made.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "source_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+     }
+    },
+    "required": [
+     "source_id"
+    ],
+    "additionalProperties": false
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "get_schedule",
+   "description": "Read the cached public group schedule, including exact dates, slot duration and freshness. A group schedule does not prove actual electricity at a house; check address_state for a saved address. Use source_label to identify the provider and region in human answers. selected_group identifies only an explicitly requested group verified in this source's cached publication; it is null when listing groups or waiting for source data. Notification setup uses the bot's verified current-user flow.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "source_id": {
+      "type": "string",
+      "maxLength": 64
+     },
+     "group": {
+      "type": "string",
+      "maxLength": 40
+     }
+    },
+    "required": [
+     "source_id"
+    ],
+    "additionalProperties": false
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "search_addresses",
+   "description": "Find public cached houses from a natural address, before the user saves one. Normalizes street type/order/abbreviations, house letter suffixes (61а = 61/А) and building sections (27 к2 = 27 корп. 2 = 27/к.2). Without an exact house, nearby cached houses of the matched street or spelling alternatives are returned as match_kind=suggestion; show them as numbered choices and never treat one as the requested house. Matches include canonical address/source labels and cached preview with every feed's schedule and freshness. Only exact_normalized with ambiguous=false and has_more=false identifies one house safely; ask the user to select between ambiguous matches or confirm spelling suggestions. No personal subscription/history fields. lookup_status distinguishes found, needs_selection, pending and not_found; pending is not a spelling error. Use clarification_fields and next_action instead of repeatedly asking for already supplied information. Adding an address or notification destination uses the bot's verified current-user setup flow.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240
+     },
+     "source_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+     },
+     "settlement": {
+      "type": "string",
+      "maxLength": 512
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10,
+      "default": 5
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "additionalProperties": false
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "address_preview",
+   "description": "Read an exact canonical public cached house selected from search_addresses. Returns every feed's cached schedule and freshness without personal labels, subscription IDs or history. Use only exact returned canonical strings; never guess a house. Does not save an address or poll a provider.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "source_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+     },
+     "settlement": {
+      "type": "string",
+      "maxLength": 512
+     },
+     "street": {
+      "type": "string",
+      "maxLength": 512
+     },
+     "building": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+     }
+    },
+    "required": [
+     "source_id",
+     "settlement",
+     "street",
+     "building"
+    ],
+    "additionalProperties": false
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "my_addresses",
+   "description": "List only the authenticated user's saved addresses and personal subscription IDs. Use address_label and source_label in human answers, and subscription_id for follow-up calls. Read-only; adding addresses uses the bot's address setup flow.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "default": 50
+     },
+     "offset": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10000,
+      "default": 0
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "address_state",
+   "description": "Read a saved address's current cached state, all power feeds, schedules and freshness. Use address_label and source_label in human answers. Ordinary users can access only their own personal subscription IDs.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "subscription_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Personal subscription_id returned by my_addresses"
+     }
+    },
+    "required": [
+     "subscription_id"
+    ],
+    "additionalProperties": false
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "address_history",
+   "description": "Read changes to a saved address, with time, reason and before/after values. Use address_label and source_label in human answers. Ordinary users can access only their own personal subscription IDs.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "subscription_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Personal subscription_id returned by my_addresses"
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 50,
+      "default": 20
+     }
+    },
+    "required": [
+     "subscription_id"
+    ],
+    "additionalProperties": false
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   }
+  }
+ ],
+ "overview": {
+  "name": "service_overview",
+  "description": "Administrator-only counts and recent source polling health. Read-only.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ "building_stats": {
+  "name": "source_building_stats",
+  "description": "Administrator-only exact counts of unique houses with cached provider information, including the complete group breakdown, unknown groups, multi-feed overlap and freshness. Use this instead of scanning raw rows or schedules for house/group totals. Omit source_id to include every configured source. These are cached coverage counts, never current outage counts or all houses in a region. Returns no partial counts.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "source_id": {
+     "type": "string",
+     "maxLength": 64
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ }
+}

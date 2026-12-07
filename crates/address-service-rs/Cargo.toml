@@ -1,0 +1,63 @@
+[package]
+name = "address-service-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "Rust port of `address_service.py`: the address service (street lookups, subscriptions, polling, the provider breaker, catalogue collection, re-projection and the state feed workers) over tokio (bridged by rust-anything)"
+
+[lib]
+crate-type = ["rlib"]
+[dependencies]
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py39"] }
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
+rusqlite = { version = "0.37", features = ["bundled", "functions", "trace"] }
+indexmap = "2"
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
+log = "0.4"
+futures = "0.3"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time", "macros"] }
+address-client-rs = { path = "../address-client-rs", features = ["port-only"] }
+address-db-rs = { path = "../address-db-rs", features = ["port-only"] }
+address-model-rs = { path = "../address-model-rs", features = ["port-only"] }
+address-schedule-fallback-rs = { path = "../address-schedule-fallback-rs", features = ["port-only"] }
+address-state-codec-rs = { path = "../address-state-codec-rs", features = ["port-only"] }
+address-state-view-rs = { path = "../address-state-view-rs", features = ["port-only"] }
+client-db-rs = { path = "../client-db-rs", features = ["port-only"] }
+config-rs = { path = "../config-rs", features = ["port-only"] }
+db-rs = { path = "../db-rs", features = ["port-only"] }
+fetchers-rs = { path = "../fetchers-rs", features = ["port-only"] }
+group-lookup-rs = { path = "../group-lookup-rs", features = ["port-only"] }
+grouped-schedules-rs = { path = "../grouped-schedules-rs", features = ["port-only"] }
+integration-db-rs = { path = "../integration-db-rs", features = ["port-only"] }
+journal-codec-rs = { path = "../journal-codec-rs", features = ["port-only"] }
+logs-rs = { path = "../logs-rs", features = ["port-only"] }
+proxy-rs = { path = "../proxy-rs", features = ["port-only"] }
+regional-address-rs = { path = "../regional-address-rs", features = ["port-only"] }
+scraper-rs = { path = "../scraper-rs", features = ["port-only"] }
+notifications-rs = { path = "../notifications-rs", features = ["port-only"] }
+sources-rs = { path = "../sources-rs", features = ["port-only"] }
+street-sweep-rs = { path = "../street-sweep-rs", features = ["port-only"] }
+street-sweep-coordination-rs = { path = "../street-sweep-coordination-rs", features = ["port-only"] }
+kyiv-group-sweep-rs = { path = "../kyiv-group-sweep-rs", features = ["port-only"] }
+http-client-rs = { path = "../http-client-rs", features = ["port-only"] }
+py-httpx = { path = "../py-httpx" }
+py-case = { path = "../py-case" }
+py-datetime = { path = "../py-datetime" }
+py-ops = { path = "../py-ops" }
+py-set = { path = "../py-set" }
+py-text = { path = "../py-text" }
+py-value = { path = "../py-value", features = ["bridge"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+
+[features]
+default = ["port-only"]
+port-only = []

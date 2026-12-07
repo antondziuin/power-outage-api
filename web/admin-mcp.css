@@ -1,0 +1,11 @@
+.mcp-page { max-width: 1120px; }
+.mcp-page > p { line-height: 1.6; }
+.mcp-create { margin: 18px 0; }
+.mcp-create .field { flex: 1 1 240px; }
+.mcp-access-field { margin-top: 12px; }
+.mcp-page .tg-section-head { flex-wrap: wrap; }
+.mcp-page .tg-help > .field > .input, .mcp-page #mcpToken { width: 100%; }
+.mcp-table td:first-child { min-width: 220px; overflow-wrap: anywhere; }
+.mcp-table td:nth-child(2) { min-width: 185px; }
+.mcp-table .input { width: 100%; min-width: 180px; }
+.mcp-page code, .mcp-page pre { overflow-wrap: anywhere; }

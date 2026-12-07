@@ -1,0 +1,46 @@
+[package]
+name = "proxy-admin-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "Rust port of the proxy admin routes of `proxy.py` (`create_proxy_router`, app/proxy.py:1554-1741): the endpoints over the source service, its proxy pool and the provider request log, for rust/app's core mode (routes plan slice R2; bridged by rust-anything for its harness export only)"
+
+[lib]
+crate-type = ["rlib"]
+[dependencies]
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py39"] }
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
+indexmap = "2"
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+config-rs = { path = "../config-rs", features = ["port-only"] }
+db-rs = { path = "../db-rs", features = ["port-only"] }
+group-lookup-rs = { path = "../group-lookup-rs", features = ["port-only"] }
+logs-rs = { path = "../logs-rs", features = ["port-only"] }
+proxy-import-rs = { path = "../proxy-import-rs", features = ["port-only"] }
+proxy-pool-rs = { path = "../proxy-pool-rs", features = ["port-only"] }
+proxy-rs = { path = "../proxy-rs", features = ["port-only"] }
+service-rs = { path = "../service-rs", features = ["port-only"] }
+sources-rs = { path = "../sources-rs", features = ["port-only"] }
+py-case = { path = "../py-case" }
+py-net = { path = "../py-net" }
+py-text = { path = "../py-text" }
+py-value = { path = "../py-value", features = ["bridge"] }
+pydantic-compat = { path = "../pydantic-compat" }
+request-models = { path = "../request-models" }
+# The harness twin reads the stored rows (harness/script.rs).
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+
+[features]
+default = ["port-only"]
+port-only = []

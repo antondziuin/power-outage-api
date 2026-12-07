@@ -1,0 +1,63 @@
+[package]
+name = "bot-api-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license.workspace = true
+description = "Rust port of the Telegram bot routes (`create_bot_router`, app/bot_api.py) and the bootstrap routes (`create_bootstrap_router`, app/subscription_bootstrap.py): each endpoint over the bot store, the subscription bootstrap and the address service, the long poll over the change signal, the regional schedule with its OE fact.update rebuild, for rust/app's core mode (routes plan slice R7; bridged by rust-anything for its harness export only)"
+
+[lib]
+crate-type = ["rlib"]
+[dependencies]
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py39"] }
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
+indexmap = "2"
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+address-schedule-fallback-rs = { path = "../address-schedule-fallback-rs", features = ["port-only"] }
+address-service-rs = { path = "../address-service-rs", features = ["port-only"] }
+address-state-view-rs = { path = "../address-state-view-rs", features = ["port-only"] }
+bot-store-rs = { path = "../bot-store-rs", features = ["port-only"] }
+change-signal-rs = { path = "../change-signal-rs", features = ["port-only"] }
+client-db-rs = { path = "../client-db-rs", features = ["port-only"] }
+db-rs = { path = "../db-rs", features = ["port-only"] }
+notifications-rs = { path = "../notifications-rs", features = ["port-only"] }
+scraper-rs = { path = "../scraper-rs", features = ["port-only"] }
+service-auth-rs = { path = "../service-auth-rs", features = ["port-only"] }
+sources-rs = { path = "../sources-rs", features = ["port-only"] }
+subscription-bootstrap-rs = { path = "../subscription-bootstrap-rs", features = ["port-only"] }
+subscription-import-rs = { path = "../subscription-import-rs", features = ["port-only"] }
+telegram-auth-rs = { path = "../telegram-auth-rs", features = ["port-only"] }
+telegram-changes-rs = { path = "../telegram-changes-rs", features = ["port-only"] }
+blocking-pool = { path = "../blocking-pool" }
+fastapi-compat = { path = "../fastapi-compat" }
+py-case = { path = "../py-case" }
+py-datetime = { path = "../py-datetime" }
+py-sqlite-rows = { path = "../py-sqlite-rows" }
+py-value = { path = "../py-value", features = ["bridge"] }
+request-models = { path = "../request-models" }
+pydantic-compat = { path = "../pydantic-compat" }
+rusqlite = { version = "0.37", features = ["bundled"] }
+# The harness twin: a source service on a temporary database with scripted provider clients, the
+# address routes to subscribe and poll, the admin integration routes to make integrations
+# (harness/script.rs).
+address-api-rs = { path = "../address-api-rs", features = ["port-only"] }
+admin-auth-rs = { path = "../admin-auth-rs", features = ["port-only"] }
+config-rs = { path = "../config-rs", features = ["port-only"] }
+group-lookup-rs = { path = "../group-lookup-rs", features = ["port-only"] }
+integration-api-rs = { path = "../integration-api-rs", features = ["port-only"] }
+service-rs = { path = "../service-rs", features = ["port-only"] }
+starlette-compat = { path = "../starlette-compat" }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+
+[features]
+default = ["port-only"]
+port-only = []
