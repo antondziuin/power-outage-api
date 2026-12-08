@@ -267,13 +267,37 @@ pub fn parse_loaded(
         ));
     }
     let null = PyValue::Null;
-    let published = timestamp(
+    let mut published = timestamp(
         payload.get("lastUpdated").unwrap_or(&null),
         "lastUpdated",
         false,
         None,
     )?;
-    let (now_at, published_at) = (instant(now), instant(&published));
+    let (now_at, mut published_at) = (instant(now), instant(&published));
+    if published.offset == 0 && published_at - now_at > FUTURE_TOLERANCE_US {
+        // Some OE_OUTAGE_DATA feeds (e.g. Chernihivoblenergo.json) stamp Kyiv local wall-clock
+        // time with a trailing `Z`. Only recover when `fact.update` matches the exact same local
+        // wall-clock time within 5 minutes and the Kyiv-localized instant is fresh.
+        if let Some(PyValue::Dict(fact_dict)) = payload.get("fact") {
+            if let Ok(provider_local) = timestamp(
+                fact_dict.get("update").unwrap_or(&null),
+                "fact.update",
+                true,
+                None,
+            ) {
+                if (published.local.0 - provider_local.local.0).abs() <= FUTURE_TOLERANCE_US {
+                    let kyiv_published = kyiv().localize(published.local);
+                    let kyiv_at = instant(&kyiv_published);
+                    if now_at - kyiv_at <= MAX_PUBLICATION_AGE_US
+                        && kyiv_at - now_at <= FUTURE_TOLERANCE_US
+                    {
+                        published = kyiv_published;
+                        published_at = kyiv_at;
+                    }
+                }
+            }
+        }
+    }
     if now_at - published_at > MAX_PUBLICATION_AGE_US || published_at - now_at > FUTURE_TOLERANCE_US
     {
         return Err(oe("файл графіка застарів або має майбутню дату оновлення"));
@@ -541,5 +565,42 @@ impl OeOutageAdapter {
         previous: Option<&PyValue>,
     ) -> Result<(), PyError> {
         validate_snapshot(snapshot, previous)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recovers_kyiv_wall_clock_stamped_with_z_when_fact_update_matches() {
+        let mut hours = serde_json::Map::new();
+        for h in 1..=24 {
+            hours.insert(h.to_string(), serde_json::Value::String("yes".into()));
+        }
+        let payload = serde_json::json!({
+            "regionId": "Chernihivoblenergo",
+            "lastUpdated": "2026-12-08T12:32:39.263116Z",
+            "fact": {
+                "today": 1796680800,
+                "update": "08.12.2026 12:32",
+                "data": {
+                    "1796680800": {
+                        "GPV1.1": hours,
+                    }
+                }
+            }
+        })
+        .to_string();
+        let now: jiff::Timestamp = "2026-12-08T11:04:14Z".parse().unwrap();
+        let snap = parse_payload(&payload, now, Some("Chernihivoblenergo")).unwrap();
+        assert_eq!(
+            snap.source_update,
+            PyValue::Str("2026-12-08T12:32:00+02:00".into())
+        );
+
+        // Mismatched future Z timestamp (not matching fact.update wall clock) MUST still fail.
+        let bad_payload = payload.replace("12:32:39.263116Z", "11:10:00.000000Z");
+        assert!(parse_payload(&bad_payload, now, Some("Chernihivoblenergo")).is_err());
     }
 }
