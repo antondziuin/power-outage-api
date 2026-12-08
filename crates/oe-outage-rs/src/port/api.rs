@@ -274,28 +274,25 @@ pub fn parse_loaded(
         None,
     )?;
     let (now_at, mut published_at) = (instant(now), instant(&published));
-    if published.offset == 0 && published_at - now_at > FUTURE_TOLERANCE_US {
-        // Some OE_OUTAGE_DATA feeds (e.g. Chernihivoblenergo.json) stamp Kyiv local wall-clock
-        // time with a trailing `Z`. Only recover when `fact.update` matches the exact same local
-        // wall-clock time within 5 minutes and the Kyiv-localized instant is fresh.
-        if let Some(PyValue::Dict(fact_dict)) = payload.get("fact") {
-            if let Ok(provider_local) = timestamp(
-                fact_dict.get("update").unwrap_or(&null),
-                "fact.update",
-                true,
-                None,
-            ) {
-                if (published.local.0 - provider_local.local.0).abs() <= FUTURE_TOLERANCE_US {
-                    let kyiv_published = kyiv().localize(published.local);
-                    let kyiv_at = instant(&kyiv_published);
-                    if now_at - kyiv_at <= MAX_PUBLICATION_AGE_US
-                        && kyiv_at - now_at <= FUTURE_TOLERANCE_US
-                    {
-                        published = kyiv_published;
-                        published_at = kyiv_at;
-                    }
-                }
-            }
+    // Some OE_OUTAGE_DATA feeds (e.g. Chernihivoblenergo.json) stamp Kyiv local wall-clock
+    // time with a trailing `Z`. Only recover when `fact.update` matches the exact same local
+    // wall-clock time within 5 minutes and the Kyiv-localized instant is fresh.
+    if published.offset == 0
+        && published_at - now_at > FUTURE_TOLERANCE_US
+        && let Some(PyValue::Dict(fact_dict)) = payload.get("fact")
+        && let Ok(provider_local) = timestamp(
+            fact_dict.get("update").unwrap_or(&null),
+            "fact.update",
+            true,
+            None,
+        )
+        && (published.local.0 - provider_local.local.0).abs() <= FUTURE_TOLERANCE_US
+    {
+        let kyiv_published = kyiv().localize(published.local);
+        let kyiv_at = instant(&kyiv_published);
+        if now_at - kyiv_at <= MAX_PUBLICATION_AGE_US && kyiv_at - now_at <= FUTURE_TOLERANCE_US {
+            published = kyiv_published;
+            published_at = kyiv_at;
         }
     }
     if now_at - published_at > MAX_PUBLICATION_AGE_US || published_at - now_at > FUTURE_TOLERANCE_US
