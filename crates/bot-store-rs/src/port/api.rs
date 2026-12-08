@@ -192,7 +192,7 @@ fn param(value: &PyValue) -> Result<Value, PyError> {
 
 /// `conn.execute(sql, params).fetchone()` as a `sqlite3.Row`.
 pub fn fetch_one(conn: &Connection, query: &str, params: &[Value]) -> Result<Option<Row>, PyError> {
-    let mut statement = conn.prepare(query).map_err(sql)?;
+    let mut statement = conn.prepare_cached(query).map_err(sql)?;
     let names: Vec<String> = statement
         .column_names()
         .iter()
@@ -370,7 +370,21 @@ fn lone_surrogate() -> PyError {
 /// `json.loads(raw, parse_int=str, parse_float=str, parse_constant=invalid_constant)`; `None`
 /// for the errors the original catches (`ValueError`, `TypeError`, `UnicodeError`). Lone
 /// surrogates are masked with a window `building` does not use ([`surrogates`]).
-fn raw_payload(raw: &Value, building: &str) -> Result<Option<(PyJson, Masked)>, PyError> {
+fn raw_payload(raw: &Value, building: &str) -> Result<Option<(PyJson, Option<Masked>)>, PyError> {
+    // Fast path: normal UTF-8 JSON without `\uXXXX` escapes cannot hold lone surrogates,
+    // avoiding a full `Vec<u32>` allocation and surrogate-window scan on 50-300 KiB responses.
+    if let Value::Text(t) = raw
+        && !t.contains("\\u")
+        && !t.contains("\\U")
+    {
+        return match py_json::loads_numbers_as_text(t, NOT_A_NUMBER) {
+            Ok(payload) => Ok(Some((payload, None))),
+            Err(e) if e.class == "RecursionError" => {
+                Err(PyError::new("RecursionError", e.message))
+            }
+            Err(_) => Ok(None),
+        };
+    }
     let points: Vec<u32> = match raw {
         Value::Text(t) => t.chars().map(u32::from).collect(),
         Value::Blob(b) => {
@@ -385,11 +399,51 @@ fn raw_payload(raw: &Value, building: &str) -> Result<Option<(PyJson, Masked)>, 
     // Every mask window taken (542 of them) by a text that holds a lone surrogate.
     let masked = surrogates::mask(&points, building).ok_or_else(lone_surrogate)?;
     match py_json::loads_numbers_as_text(&masked.text, NOT_A_NUMBER) {
-        Ok(payload) => Ok(Some((payload, masked))),
+        Ok(payload) => Ok(Some((payload, Some(masked)))),
         Err(e) if e.class == "RecursionError" => Err(PyError::new("RecursionError", e.message)),
         Err(_) => Ok(None),
     }
 }
+
+#[derive(Clone, Hash, PartialEq, Eq)]
+struct StreetCompatKey {
+    len: usize,
+    hash_a: u64,
+    hash_b: u64,
+    head: [u8; 32],
+    tail: [u8; 32],
+}
+
+impl StreetCompatKey {
+    fn of(text: &str) -> Self {
+        use std::hash::{Hash, Hasher};
+        let bytes = text.as_bytes();
+        let mut h1 = std::collections::hash_map::DefaultHasher::new();
+        bytes.hash(&mut h1);
+        let mut h2 = std::collections::hash_map::DefaultHasher::new();
+        bytes.len().hash(&mut h2);
+        for chunk in bytes.chunks(1024) {
+            chunk.hash(&mut h2);
+        }
+        let mut head = [0u8; 32];
+        let mut tail = [0u8; 32];
+        let n = bytes.len().min(32);
+        head[..n].copy_from_slice(&bytes[..n]);
+        tail[..n].copy_from_slice(&bytes[bytes.len() - n..]);
+        Self {
+            len: bytes.len(),
+            hash_a: h1.finish(),
+            hash_b: h2.finish(),
+            head,
+            tail,
+        }
+    }
+}
+
+type StreetCompatMap = Option<HashMap<String, Option<String>>>;
+
+static STREET_COMPAT_CACHE: std::sync::LazyLock<Mutex<HashMap<StreetCompatKey, StreetCompatMap>>> =
+    std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// `telegram_compat(conn, key, projection, snapshot)`: the selected house's legacy outage type
 /// from the exact supplier response its state came from (the projection's house or street
@@ -435,7 +489,72 @@ pub fn telegram_compat(
         Value::Text(building) => building.as_str(),
         _ => "",
     };
-    let Some((payload, masked)) = raw_payload(raw.get("raw_json")?, building)? else {
+    let raw_json = raw.get("raw_json")?;
+    if let Value::Text(t) = raw_json
+        && !t.contains("\\u")
+        && !t.contains("\\U")
+    {
+        let cache_key = StreetCompatKey::of(t);
+        if let Some(cached) = STREET_COMPAT_CACHE
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&cache_key)
+        {
+            return Ok(match cached {
+                Some(map) => match map.get(building) {
+                    Some(outage_type) => Compat {
+                        verified: true,
+                        outage_type: outage_type.clone(),
+                    },
+                    None => Compat::UNKNOWN,
+                },
+                None => Compat::UNKNOWN,
+            });
+        }
+        let parsed = match py_json::loads_numbers_as_text(t, NOT_A_NUMBER) {
+            Ok(PyJson::Dict(ref payload)) => match (payload.get("result"), payload.get("data")) {
+                (Some(PyJson::Bool(true)), Some(PyJson::Dict(data))) => {
+                    let mut map = HashMap::with_capacity(data.len());
+                    for (bldg, val) in data {
+                        if let PyJson::Dict(house) = val {
+                            let outage_type = match house.get("type") {
+                                Some(PyJson::Bool(b)) => Some(b.to_string()),
+                                Some(PyJson::Str(s)) => Some(s.clone()),
+                                _ => None,
+                            };
+                            map.insert(bldg.clone(), outage_type);
+                        }
+                    }
+                    Some(map)
+                }
+                _ => None,
+            },
+            Ok(_) => None,
+            Err(e) if e.class == "RecursionError" => {
+                return Err(PyError::new("RecursionError", e.message));
+            }
+            Err(_) => None,
+        };
+        let result = match &parsed {
+            Some(map) => match map.get(building) {
+                Some(outage_type) => Compat {
+                    verified: true,
+                    outage_type: outage_type.clone(),
+                },
+                None => Compat::UNKNOWN,
+            },
+            None => Compat::UNKNOWN,
+        };
+        let mut guard = STREET_COMPAT_CACHE
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if guard.len() >= 512 && !guard.contains_key(&cache_key) {
+            guard.clear();
+        }
+        guard.insert(cache_key, parsed);
+        return Ok(result);
+    }
+    let Some((payload, masked)) = raw_payload(raw_json, building)? else {
         return Ok(Compat::UNKNOWN);
     };
     let PyJson::Dict(payload) = &payload else {
@@ -455,7 +574,9 @@ pub fn telegram_compat(
     };
     let outage_type = match house.get("type") {
         Some(PyJson::Bool(b)) => Some(b.to_string()),
-        Some(PyJson::Str(s)) if masked.holds(s) => return Err(lone_surrogate()),
+        Some(PyJson::Str(s)) if masked.as_ref().is_some_and(|m| m.holds(s)) => {
+            return Err(lone_surrogate());
+        }
         Some(PyJson::Str(s)) => Some(s.clone()),
         _ => None,
     };

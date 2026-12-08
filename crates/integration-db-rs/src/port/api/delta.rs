@@ -143,13 +143,13 @@ pub(crate) fn state_delta(
     compress: bool,
 ) -> Result<StateDelta, PyError> {
     let old_text = state_text(old_value)?;
-    let previous = match old_text.as_deref() {
-        Some(text) if !text.is_empty() => Some(db_rs::port::api::loads(text)?),
-        _ => None,
-    };
-    let previous = previous.filter(|p| !matches!(p, PyValue::Null));
     let Some(state) = state else {
-        // A missing observation preserves the last good value.
+        // A missing observation preserves the last good value; validate syntax without building a DOM.
+        if let Some(text) = old_text.as_deref().filter(|t| !t.is_empty())
+            && serde_json::from_str::<serde::de::IgnoredAny>(text).is_err()
+        {
+            let _ = db_rs::port::api::loads(text)?;
+        }
         let kept = old_text.as_deref().is_some_and(|t| !t.is_empty());
         return Ok(StateDelta {
             value: if kept { old_value.clone() } else { Value::Null },
@@ -160,6 +160,11 @@ pub(crate) fn state_delta(
             shared_schedule_only: false,
         });
     };
+    let previous = match old_text.as_deref() {
+        Some(text) if !text.is_empty() => Some(db_rs::port::api::loads(text)?),
+        _ => None,
+    };
+    let previous = previous.filter(|p| !matches!(p, PyValue::Null));
     let text = canonical(state);
     let rewritten = old_text.as_deref() != Some(text.as_str());
     let changes = detect_address_events(previous.as_ref().unwrap_or(&PyValue::Null), state)?;

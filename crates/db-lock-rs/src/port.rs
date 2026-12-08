@@ -64,42 +64,52 @@ pub mod api {
     /// `threading.Lock`: not owned by a thread, so any thread may release it.
     #[derive(Default)]
     pub struct PlainLock {
-        locked: Mutex<bool>,
+        locked: Mutex<Option<std::thread::ThreadId>>,
         freed: Condvar,
     }
 
     impl PlainLock {
         /// `acquire(blocking=False)`.
         pub fn try_acquire(&self) -> bool {
-            !std::mem::replace(&mut *lock(&self.locked), true)
+            let mut slot = lock(&self.locked);
+            if slot.is_some() {
+                return false;
+            }
+            *slot = Some(std::thread::current().id());
+            true
         }
 
         /// `acquire()`.
         pub fn acquire(&self) {
             let mut locked = lock(&self.locked);
-            while *locked {
+            while locked.is_some() {
                 locked = self
                     .freed
                     .wait(locked)
                     .unwrap_or_else(PoisonError::into_inner);
             }
-            *locked = true;
+            *locked = Some(std::thread::current().id());
         }
 
         /// `release()`.
         pub fn release(&self) -> Result<(), ReleaseUnlocked> {
             let mut locked = lock(&self.locked);
-            if !*locked {
+            if locked.is_none() {
                 return Err(ReleaseUnlocked);
             }
-            *locked = false;
+            *locked = None;
             self.freed.notify_one();
             Ok(())
         }
 
         /// `locked()`.
         pub fn locked(&self) -> bool {
-            *lock(&self.locked)
+            lock(&self.locked).is_some()
+        }
+
+        /// Whether the calling thread is the current holder.
+        pub fn is_held_by_current_thread(&self) -> bool {
+            *lock(&self.locked) == Some(std::thread::current().id())
         }
     }
 
@@ -242,6 +252,16 @@ pub mod api {
             match self {
                 Self::Plain(plain) => plain.release(),
                 Self::Observed(observed) => observed.exit(),
+            }
+        }
+
+        /// Whether the calling thread currently holds this lock (used by `db-rs` so re-entrant
+        /// reads inside an open transaction stay on the writer connection while concurrent threads
+        /// use the WAL reader pool).
+        pub fn is_held_by_current_thread(&self) -> bool {
+            match self {
+                Self::Plain(plain) => plain.is_held_by_current_thread(),
+                Self::Observed(observed) => observed.lock.is_held_by_current_thread(),
             }
         }
     }

@@ -18,7 +18,7 @@ use scraper_rs::port::api::Snapshot;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use zlib_rs::{Inflate, InflateError, InflateFlush, Status};
 
@@ -732,10 +732,49 @@ fn row_parts(row: &SnapshotRow) -> Result<(Stored, Option<PyValue>), PyError> {
     stored_parts(json, &row.week_day_index, &row.source_update)
 }
 
+const MAX_READER_POOL: usize = 6;
+type ReaderInit = Arc<dyn Fn(&Connection) -> Result<(), PyError> + Send + Sync>;
+
 struct Shared {
+    path: PathBuf,
     conn: Mutex<Option<Connection>>,
+    readers: Mutex<Vec<Connection>>,
+    reader_inits: Mutex<Vec<ReaderInit>>,
+    reader_pool_enabled: AtomicBool,
+    closed: AtomicBool,
+    settings: Option<sqlite_tuning_rs::port::api::SqliteSettings>,
     lock: ConnectionLock,
     signal: ChangeSignal,
+}
+
+/// RAII checkout of a read-only WAL connection from [`Shared::readers`].
+struct PooledReader<'a> {
+    shared: &'a Shared,
+    conn: Option<Connection>,
+}
+
+impl PooledReader<'_> {
+    fn conn(&self) -> Result<&Connection, PyError> {
+        self.conn
+            .as_ref()
+            .ok_or_else(|| error("ProgrammingError", CLOSED))
+    }
+}
+
+impl Drop for PooledReader<'_> {
+    fn drop(&mut self) {
+        if let Some(conn) = self.conn.take() {
+            if !conn.is_autocommit() {
+                let _ = conn.execute_batch("ROLLBACK");
+            }
+            if !self.shared.closed.load(Ordering::Acquire) {
+                let mut pool = lock(&self.shared.readers);
+                if pool.len() < MAX_READER_POOL {
+                    pool.push(conn);
+                }
+            }
+        }
+    }
 }
 
 /// The connection, held under the connection lock; dropping it releases the lock.
@@ -787,8 +826,8 @@ pub struct Database {
     pub source_id: String,
     shared: Arc<Shared>,
     owns_connection: bool,
-    /// The last committed current catalogue: (revision, data).
-    cache: Arc<Mutex<Option<(i64, Catalog)>>>,
+    /// The last committed current catalogue: (revision, content_hash, data).
+    cache: Arc<Mutex<Option<(i64, String, Catalog)>>>,
     clock: Clock,
 }
 
@@ -805,7 +844,7 @@ impl Database {
         source_id: &str,
         clock: Clock,
     ) -> Result<Self, PyError> {
-        Self::open_hooked(path, source_id, clock, |_| {})
+        Self::open_internal(path, source_id, clock, true, |_| {})
     }
 
     /// [`Database::open_with`] with `hook` run on the tuned connection before the schema (the
@@ -814,6 +853,16 @@ impl Database {
         path: impl AsRef<Path>,
         source_id: &str,
         clock: Clock,
+        hook: impl FnOnce(&Connection),
+    ) -> Result<Self, PyError> {
+        Self::open_internal(path, source_id, clock, false, hook)
+    }
+
+    fn open_internal(
+        path: impl AsRef<Path>,
+        source_id: &str,
+        clock: Clock,
+        allow_reader_pool: bool,
         hook: impl FnOnce(&Connection),
     ) -> Result<Self, PyError> {
         let path = path.as_ref().to_path_buf();
@@ -834,14 +883,27 @@ impl Database {
         })?;
         conn.busy_timeout(std::time::Duration::from_secs(5))
             .map_err(sqlite_error)?;
-        sqlite_tuning_rs::port::api::tune(&conn).map_err(|e| match e {
+        conn.set_prepared_statement_cache_capacity(256);
+        let settings = sqlite_tuning_rs::port::api::settings()
+            .map_err(|e| error("ValueError", e.0))?;
+        sqlite_tuning_rs::port::api::tune_with(&conn, settings).map_err(|e| match e {
             sqlite_tuning_rs::port::api::TuneError::Settings(e) => error("ValueError", e.0),
             sqlite_tuning_rs::port::api::TuneError::Sqlite(e) => sqlite_error(e),
         })?;
         hook(&conn);
+        let conn_lock = connection_lock(&path);
+        let can_pool = allow_reader_pool
+            && path.as_os_str() != ":memory:"
+            && matches!(conn_lock, ConnectionLock::Plain(_));
         let shared = Shared {
+            path: path.clone(),
             conn: Mutex::new(Some(conn)),
-            lock: connection_lock(&path),
+            readers: Mutex::new(Vec::new()),
+            reader_inits: Mutex::new(Vec::new()),
+            reader_pool_enabled: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
+            settings: Some(settings),
+            lock: conn_lock,
             signal: ChangeSignal::new(),
         };
         let db = Database {
@@ -853,6 +915,21 @@ impl Database {
             clock,
         };
         db.init_schema()?;
+        if can_pool {
+            // Enable the lock-free WAL reader pool only once WAL mode is confirmed active.
+            let is_wal = db
+                .locked()
+                .conn()
+                .ok()
+                .and_then(|c| {
+                    c.query_row("PRAGMA journal_mode", [], |r| r.get::<_, String>(0))
+                        .ok()
+                })
+                .is_some_and(|mode| mode.eq_ignore_ascii_case("wal"));
+            if is_wal {
+                db.shared.reader_pool_enabled.store(true, Ordering::Release);
+            }
+        }
         Ok(db)
     }
 
@@ -866,8 +943,15 @@ impl Database {
         let conn = Connection::open_with_flags(&path, flags).map_err(sqlite_error)?;
         conn.busy_timeout(std::time::Duration::from_secs(5))
             .map_err(sqlite_error)?;
+        conn.set_prepared_statement_cache_capacity(256);
         let shared = Shared {
+            path: path.clone(),
             conn: Mutex::new(Some(conn)),
+            readers: Mutex::new(Vec::new()),
+            reader_inits: Mutex::new(Vec::new()),
+            reader_pool_enabled: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
+            settings: None,
             lock: connection_lock(&path),
             signal: ChangeSignal::new(),
         };
@@ -889,7 +973,61 @@ impl Database {
         }
     }
 
-    fn cache(&self) -> MutexGuard<'_, Option<(i64, Catalog)>> {
+    /// Registers a per-connection initializer (such as custom SQLite scalar functions)
+    /// applied to every WAL reader pool connection in addition to the writer connection.
+    pub fn register_reader_init(
+        &self,
+        init: Arc<dyn Fn(&Connection) -> Result<(), PyError> + Send + Sync>,
+    ) -> Result<(), PyError> {
+        lock(&self.shared.reader_inits).push(Arc::clone(&init));
+        let readers = lock(&self.shared.readers);
+        for conn in readers.iter() {
+            init(conn)?;
+        }
+        Ok(())
+    }
+
+    fn checkout_reader(&self) -> Result<Option<PooledReader<'_>>, PyError> {
+        if self.shared.closed.load(Ordering::Acquire) {
+            return Err(error("ProgrammingError", CLOSED));
+        }
+        if !self.shared.reader_pool_enabled.load(Ordering::Acquire)
+            || self.shared.lock.is_held_by_current_thread()
+        {
+            return Ok(None);
+        }
+        if let Some(conn) = lock(&self.shared.readers).pop() {
+            return Ok(Some(PooledReader {
+                shared: &self.shared,
+                conn: Some(conn),
+            }));
+        }
+        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let conn = Connection::open_with_flags(&self.shared.path, flags).map_err(sqlite_error)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))
+            .map_err(sqlite_error)?;
+        conn.set_prepared_statement_cache_capacity(256);
+        if let Some(settings) = self.shared.settings {
+            let pragmas = format!(
+                "PRAGMA query_only = ON; PRAGMA cache_size = {}; PRAGMA mmap_size = {}; PRAGMA temp_store = MEMORY;",
+                -settings.cache_mib * 1024,
+                settings.mmap_mib * 1024 * 1024,
+            );
+            let _ = conn.execute_batch(&pragmas);
+        } else {
+            let _ = conn.execute_batch("PRAGMA query_only = ON; PRAGMA temp_store = MEMORY;");
+        }
+        let inits: Vec<ReaderInit> = lock(&self.shared.reader_inits).clone();
+        for init in inits {
+            init(&conn)?;
+        }
+        Ok(Some(PooledReader {
+            shared: &self.shared,
+            conn: Some(conn),
+        }))
+    }
+
+    fn cache(&self) -> MutexGuard<'_, Option<(i64, String, Catalog)>> {
         lock(&self.cache)
     }
 
@@ -959,9 +1097,12 @@ impl Database {
         }
     }
 
-    /// `read`: `f` on the connection under its lock. [`ReadDb::read`] is the same with
-    /// rusqlite's errors.
+    /// `read`: `f` on a pooled read-only WAL connection when available (concurrent with the
+    /// writer), otherwise on the main connection under its lock.
     pub fn read<R>(&self, f: impl FnOnce(&Connection) -> Result<R, PyError>) -> Result<R, PyError> {
+        if let Some(reader) = self.checkout_reader()? {
+            return f(reader.conn()?);
+        }
         let guard = self.locked();
         f(guard.conn()?)
     }
@@ -990,11 +1131,14 @@ impl Database {
         })
     }
 
-    /// `close`: closes the connection, unless this is a scope of another database.
+    /// `close`: closes the connection (and any pooled WAL readers), unless this is a scope of
+    /// another database.
     pub fn close(&self) {
         if self.owns_connection {
+            self.shared.closed.store(true, Ordering::Release);
             let mut guard = self.locked();
             guard.conn.take();
+            lock(&self.shared.readers).clear();
         }
     }
 
@@ -1080,10 +1224,11 @@ impl Database {
                 same = content_hash(&stored.payload()?) == digest
                     || text(&full.content_hash, &content_hash(&content));
             }
-            let (revision, catalog_changed) = match update_catalog {
+            let (revision_digest, catalog_changed) = match update_catalog {
                 true => {
-                    let (revision, changed) = self.replace_catalog(conn, &catalog, &now)?;
-                    (Some(revision), changed)
+                    let (revision, cat_digest, changed) =
+                        self.replace_catalog(conn, &catalog, &now)?;
+                    (Some((revision, cat_digest)), changed)
                 }
                 false => (None, false),
             };
@@ -1098,7 +1243,7 @@ impl Database {
             };
             if same {
                 result.snapshot_id = prev.as_ref().map_or(0, |p| p.0);
-                return Ok((result, revision));
+                return Ok((result, revision_digest));
             }
             let prev = match prev {
                 Some((id, _)) => full_row(conn, id)?,
@@ -1156,43 +1301,78 @@ impl Database {
             result.changed = !changes.is_empty();
             result.changes = changes;
             result.previous_snapshot_id = prev_id;
-            Ok((result, revision))
+            Ok((result, revision_digest))
         })?;
         // Only after COMMIT: after a rollback another version could get the same revision.
-        if let Some(revision) = revision {
-            *self.cache() = Some((revision, catalog));
+        if let Some((revision, cat_digest)) = revision {
+            *self.cache() = Some((revision, cat_digest, catalog));
         }
         Ok(result)
     }
 
     /// `_save_catalog`: replace the source's full catalogue (no history, no street events);
-    /// (revision, whether it changed). A good copy repairs stored bytes that no longer decode.
+    /// (revision, digest, whether it changed). A good copy repairs stored bytes that no longer decode.
     fn replace_catalog(
         &self,
         conn: &Connection,
         catalog: &Catalog,
         now: &str,
-    ) -> Result<(i64, bool), PyError> {
+    ) -> Result<(i64, String, bool), PyError> {
         let value = catalog.to_py();
         let digest = content_hash(&value);
-        let sql = "SELECT revision,content_hash,data FROM source_catalogs WHERE source_id=?";
-        let current = first(conn, sql, [&self.source_id], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, Value>(1)?,
-                r.get::<_, Value>(2)?,
-            ))
-        })?;
-        if let Some((revision, Value::Text(hash), data)) = current
-            && hash == digest
-        {
-            let readable = match unpack_json((&data).into()).and_then(|v| Catalog::normalize(&v)) {
-                Ok(stored) => stored == *catalog,
-                Err(e) if UNREADABLE.contains(&e.class) => false,
-                Err(e) => return Err(e),
-            };
-            if readable {
-                return Ok((revision, false));
+        let use_meta_fast_path = self.shared.reader_pool_enabled.load(Ordering::Acquire);
+        if use_meta_fast_path {
+            // Fast path: check tiny (revision, content_hash) metadata before reading multi-MB `data`.
+            let meta_sql = "SELECT revision,content_hash FROM source_catalogs WHERE source_id=?";
+            let current_meta = first(conn, meta_sql, [&self.source_id], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, Value>(1)?))
+            })?;
+            if let Some((revision, Value::Text(hash))) = current_meta
+                && hash == digest
+            {
+                let verified_in_cache =
+                    self.cache().as_ref().is_some_and(|(rev, cached_hash, _)| {
+                        *rev == revision && !cached_hash.is_empty() && cached_hash == &digest
+                    });
+                if verified_in_cache {
+                    return Ok((revision, digest, false));
+                }
+                let data_sql = "SELECT data FROM source_catalogs WHERE source_id=?";
+                if let Some(data) =
+                    first(conn, data_sql, [&self.source_id], |r| r.get::<_, Value>(0))?
+                {
+                    let readable =
+                        match unpack_json((&data).into()).and_then(|v| Catalog::normalize(&v)) {
+                            Ok(stored) => stored == *catalog,
+                            Err(e) if UNREADABLE.contains(&e.class) => false,
+                            Err(e) => return Err(e),
+                        };
+                    if readable {
+                        return Ok((revision, digest, false));
+                    }
+                }
+            }
+        } else {
+            let sql = "SELECT revision,content_hash,data FROM source_catalogs WHERE source_id=?";
+            let current = first(conn, sql, [&self.source_id], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, Value>(1)?,
+                    r.get::<_, Value>(2)?,
+                ))
+            })?;
+            if let Some((revision, Value::Text(hash), data)) = current
+                && hash == digest
+            {
+                let readable =
+                    match unpack_json((&data).into()).and_then(|v| Catalog::normalize(&v)) {
+                        Ok(stored) => stored == *catalog,
+                        Err(e) if UNREADABLE.contains(&e.class) => false,
+                        Err(e) => return Err(e),
+                    };
+                if readable {
+                    return Ok((revision, digest, false));
+                }
             }
         }
         let sql = "SELECT COALESCE(MAX(revision),0)+1 FROM source_catalogs";
@@ -1200,7 +1380,7 @@ impl Database {
         let values = params![self.source_id, revision, now, digest, pack_json(&value)];
         exec(conn, sql::UPSERT_CATALOG, values)?;
         self.sync_streets(conn, &catalog.streets, now)?;
-        Ok((revision, true))
+        Ok((revision, digest, true))
     }
 
     /// `_sync_streets`: the streets index mirrors only the current catalogue.
@@ -1238,21 +1418,24 @@ impl Database {
             Some(ObservedAt::Time(at)) => iso(at),
             Some(ObservedAt::Text(text)) => iso_text(text)?,
         };
-        let revision = self.transaction(|conn| Ok(self.replace_catalog(conn, catalog, &now)?.0))?;
-        *self.cache() = Some((revision, catalog.clone()));
+        let (revision, cat_digest) = self.transaction(|conn| {
+            let (rev, digest, _) = self.replace_catalog(conn, catalog, &now)?;
+            Ok((rev, digest))
+        })?;
+        *self.cache() = Some((revision, cat_digest, catalog.clone()));
         Ok(revision)
     }
 
     /// `_decode_current_catalog`: the cached copy while the revision is the same.
     fn decode_current(&self, revision: i64, data: &Value) -> Result<Catalog, PyError> {
         let mut cache = self.cache();
-        if let Some((cached, catalog)) = &*cache
+        if let Some((cached, _, catalog)) = &*cache
             && *cached == revision
         {
             return Ok(catalog.clone());
         }
         let catalog = Catalog::normalize(&unpack_json(data.into())?)?;
-        *cache = Some((revision, catalog.clone()));
+        *cache = Some((revision, String::new(), catalog.clone()));
         Ok(catalog)
     }
 
@@ -1294,21 +1477,51 @@ impl Database {
     }
 
     /// `current_catalog`: the current revision and its full data, read together.
+    /// Checks the cached revision before reading the multi-MB `data` BLOB from SQLite on WAL pools.
     pub fn current_catalog(&self) -> Result<Option<(i64, Catalog)>, PyError> {
-        let sql = "SELECT revision,data FROM source_catalogs WHERE source_id=?";
+        let use_meta_fast_path = self.shared.reader_pool_enabled.load(Ordering::Acquire);
         self.read(|conn| {
+            if use_meta_fast_path {
+                let rev_sql = "SELECT revision FROM source_catalogs WHERE source_id=?";
+                let Some(revision) =
+                    first(conn, rev_sql, [&self.source_id], |r| r.get::<_, i64>(0))?
+                else {
+                    return Ok(None);
+                };
+                if let Some((cached, _, catalog)) = &*self.cache()
+                    && *cached == revision
+                {
+                    return Ok(Some((revision, catalog.clone())));
+                }
+            }
+            let sql = "SELECT revision,data FROM source_catalogs WHERE source_id=?";
             let row = first(conn, sql, [&self.source_id], |r| {
                 Ok((r.get::<_, i64>(0)?, r.get::<_, Value>(1)?))
             })?;
-            row.map(|(revision, data)| Ok((revision, self.decode_current(revision, &data)?)))
+            row.map(|(rev, data)| Ok((rev, self.decode_current(rev, &data)?)))
                 .transpose()
         })
     }
 
     /// `catalog`: only the current revision of this source is readable (`KeyError` otherwise).
     pub fn catalog(&self, version_id: i64) -> Result<Catalog, PyError> {
-        let sql = "SELECT revision,data FROM source_catalogs WHERE source_id=? AND revision=?";
+        let use_meta_fast_path = self.shared.reader_pool_enabled.load(Ordering::Acquire);
         self.read(|conn| {
+            if use_meta_fast_path
+                && let Some((cached, _, catalog)) = &*self.cache()
+                && *cached == version_id
+            {
+                let exists_sql =
+                    "SELECT 1 FROM source_catalogs WHERE source_id=? AND revision=?";
+                if first(conn, exists_sql, params![self.source_id, version_id], |_| {
+                    Ok(())
+                })?
+                .is_some()
+                {
+                    return Ok(catalog.clone());
+                }
+            }
+            let sql = "SELECT revision,data FROM source_catalogs WHERE source_id=? AND revision=?";
             let row = first(conn, sql, params![self.source_id, version_id], |r| {
                 Ok((r.get::<_, i64>(0)?, r.get::<_, Value>(1)?))
             })?;
@@ -1514,6 +1727,11 @@ fn full_row(conn: &Connection, id: i64) -> Result<Option<SnapshotRow>, PyError> 
 /// `read` with rusqlite's errors, for the readers of other units (reference-candidates-rs).
 impl ReadDb for Database {
     fn read<R>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<R>) -> rusqlite::Result<R> {
+        if let Ok(Some(reader)) = self.checkout_reader() {
+            if let Some(conn) = reader.conn.as_ref() {
+                return f(conn);
+            }
+        }
         let guard = self.locked();
         match guard.conn.as_ref() {
             Some(conn) => f(conn),

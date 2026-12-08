@@ -140,7 +140,7 @@ fn text(value: &Value) -> Option<&str> {
 /// `conn.execute(sql, params).fetchone()` as a `sqlite3.Row`.
 fn fetch_one(conn: &Connection, sql: &str, params: &[&Value]) -> Result<Option<Row>, PyError> {
     let error = |e| py_sqlite::error(&e);
-    let mut statement = conn.prepare(sql).map_err(error)?;
+    let mut statement = conn.prepare_cached(sql).map_err(error)?;
     let names: Vec<String> = statement
         .column_names()
         .iter()

@@ -195,6 +195,7 @@ impl ClientStore {
             }
             Ok(())
         })?;
+        db.register_reader_init(Arc::new(register_casefold))?;
         let notifications = NotificationStore::with_env(Arc::clone(&db), env.clone())?;
         Ok(ClientStore {
             db,

@@ -356,7 +356,7 @@ pub fn fetchall<const N: usize>(
     params: impl Params,
     error: impl Fn(rusqlite::Error) -> PyError,
 ) -> Result<Vec<[Cell; N]>, PyError> {
-    let mut stmt = conn.prepare(sql).map_err(&error)?;
+    let mut stmt = conn.prepare_cached(sql).map_err(&error)?;
     let mut rows = stmt.query(params).map_err(&error)?;
     let mut out = Vec::new();
     while let Some(row) = rows.next().map_err(&error)? {
@@ -388,7 +388,7 @@ pub fn each<const N: usize, E: From<SqlError>>(
     mut row: impl FnMut([Cell; N]) -> Result<bool, E>,
 ) -> Result<(), E> {
     let sql_error = |e: rusqlite::Error| E::from(SqlError::from(e));
-    let mut stmt = conn.prepare(sql).map_err(sql_error)?;
+    let mut stmt = conn.prepare_cached(sql).map_err(sql_error)?;
     let mut rows = stmt.query(params).map_err(sql_error)?;
     let cells = |row: &rusqlite::Row<'_>| -> [Option<Cell>; N] {
         std::array::from_fn(|i| row.get_ref(i).ok().and_then(Cell::of))

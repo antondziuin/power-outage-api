@@ -78,7 +78,10 @@ pub const WRITE: &str = "users:write";
 pub const CATALOG: &str = "catalog:read";
 pub const STATES: &str = "states:read";
 
-const SNAPSHOT_SQL: &str = "SELECT * FROM snapshots WHERE source_id=? ORDER BY id DESC LIMIT 1";
+const SNAPSHOT_META_SQL: &str =
+    "SELECT id,fetched_at,source_update FROM snapshots WHERE source_id=? ORDER BY id DESC LIMIT 1";
+const SNAPSHOT_BODIES_SQL: &str =
+    "SELECT preset_json,fact_json,messages_json FROM snapshots WHERE id=?";
 const SUCCESSFUL_SQL: &str = "SELECT finished_at FROM poll_runs WHERE source_id=? AND ok=1
                 AND finished_at IS NOT NULL ORDER BY id DESC LIMIT 1";
 const RECENT_SQL: &str = "SELECT ok,error FROM poll_runs WHERE source_id=? AND finished_at IS NOT NULL ORDER BY id DESC LIMIT 1";
@@ -1028,6 +1031,20 @@ fn attribute_error(value: &PyValue, name: &str) -> PyError {
     PyError::new("AttributeError", message)
 }
 
+#[derive(Clone)]
+struct CachedRegionalBody {
+    snapshot_id: Value,
+    source_update: Value,
+    fact: PyValue,
+    preset: PyValue,
+    messages: PyValue,
+    schedule_source: PyValue,
+}
+
+static REGIONAL_BODY_CACHE: std::sync::LazyLock<
+    Mutex<std::collections::HashMap<(std::path::PathBuf, String), CachedRegionalBody>>,
+> = std::sync::LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
+
 /// `GET /sources/{source_id}/schedule`: the latest regional snapshot of a source the integration
 /// may use (DTEK addresses or OE schedules) with its freshness; for an OE source whose fact has
 /// no `update`, the supplier's publication time rebuilt from `source_update`. 503 with
@@ -1037,7 +1054,7 @@ pub fn regional_schedule(store: &Store, caller: &Caller, source_id: &str) -> Ans
     let found = store.context(client, token, STATES, false, true, |conn, sources| {
         let source = store.source(source_id, sources)?;
         let id = [Value::Text(source_id.to_string())];
-        let Some(row) = fetch_one(conn, SNAPSHOT_SQL, &id)? else {
+        let Some(row) = fetch_one(conn, SNAPSHOT_META_SQL, &id)? else {
             return Ok(None);
         };
         let successful = fetch_one(conn, SUCCESSFUL_SQL, &id)?;
@@ -1053,38 +1070,85 @@ pub fn regional_schedule(store: &Store, caller: &Caller, source_id: &str) -> Ans
             _ => None,
         };
         let stale = expired_check(checked_text, &maximum, store.manager.now());
-        let mut preset = unpacked(&row, "preset_json")?;
-        if let PyValue::Dict(map) = &mut preset {
-            map.shift_remove("address_catalog");
-        }
-        let mut fact = unpacked(&row, "fact_json")?;
-        if source.adapter == "oe_outage"
-            && let PyValue::Dict(map) = &mut fact
-            && !map.get("update").is_some_and(PyValue::truthy)
-            && let Some(update) = rebuilt_update(row.get("source_update")?)
-        {
-            map.insert("update".into(), s(&update));
-        }
-        let schedule_source = match &preset {
-            PyValue::Dict(map) => match map.get("schedule_source") {
-                Some(value) => value.clone(),
-                None => dict([("kind", s("primary")), ("name", s(&source.provider))]),
-            },
-            other => return Err(attribute_error(other, "get").into()),
+        let snapshot_id = row.get("id")?.clone();
+        let source_update = row.get("source_update")?.clone();
+
+        // Only cache for file-backed databases (never ":memory:") so independent in-memory test
+        // databases cannot collide on the same snapshot_id.
+        let cache_key = (store.db.path.as_os_str() != ":memory:")
+            .then(|| (store.db.path.clone(), source_id.to_string()));
+        let cached = cache_key.as_ref().and_then(|key| {
+            let guard = REGIONAL_BODY_CACHE
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            guard
+                .get(key)
+                .filter(|c| c.snapshot_id == snapshot_id && c.source_update == source_update)
+                .cloned()
+        });
+
+        let (fact, preset, messages, schedule_source) = if let Some(hit) = cached {
+            (hit.fact, hit.preset, hit.messages, hit.schedule_source)
+        } else {
+            let Some(bodies) =
+                fetch_one(conn, SNAPSHOT_BODIES_SQL, std::slice::from_ref(&snapshot_id))?
+            else {
+                return Ok(None);
+            };
+            let mut preset = unpacked(&bodies, "preset_json")?;
+            if let PyValue::Dict(map) = &mut preset {
+                map.shift_remove("address_catalog");
+            }
+            let mut fact = unpacked(&bodies, "fact_json")?;
+            if source.adapter == "oe_outage"
+                && let PyValue::Dict(map) = &mut fact
+                && !map.get("update").is_some_and(PyValue::truthy)
+                && let Some(update) = rebuilt_update(&source_update)
+            {
+                map.insert("update".into(), s(&update));
+            }
+            let schedule_source = match &preset {
+                PyValue::Dict(map) => match map.get("schedule_source") {
+                    Some(value) => value.clone(),
+                    None => dict([("kind", s("primary")), ("name", s(&source.provider))]),
+                },
+                other => return Err(attribute_error(other, "get").into()),
+            };
+            let messages = unpacked(&bodies, "messages_json")?;
+            if let Some(key) = cache_key {
+                let mut guard = REGIONAL_BODY_CACHE
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                if guard.len() >= 64 && !guard.contains_key(&key) {
+                    guard.clear();
+                }
+                guard.insert(
+                    key,
+                    CachedRegionalBody {
+                        snapshot_id: snapshot_id.clone(),
+                        source_update,
+                        fact: fact.clone(),
+                        preset: preset.clone(),
+                        messages: messages.clone(),
+                        schedule_source: schedule_source.clone(),
+                    },
+                );
+            }
+            (fact, preset, messages, schedule_source)
         };
+
         let (ok, error) = match &recent {
             Some(r) => (Some(truthy(r.get("ok")?)), truthy(r.get("error")?)),
             None => (None, false),
         };
         let primary = ok == Some(true) && !error;
         let is_stale = stale || ok == Some(false);
-        let messages = unpacked(&row, "messages_json")?;
         Ok(Some(dict([
             ("source_id", s(source_id)),
             ("region", s(&source.region)),
             ("affiliation", s(&source.name)),
             ("source_url", s(&source.url)),
-            ("snapshot_id", cell(row.get("id")?)?),
+            ("snapshot_id", cell(&snapshot_id)?),
             ("observed_at", cell(row.get("fetched_at")?)?),
             ("last_checked_at", cell(&checked_at)?),
             ("schedule_source", schedule_source),
