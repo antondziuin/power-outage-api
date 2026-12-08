@@ -297,16 +297,6 @@ pub fn extract_literal(html: &str, name: &str) -> Result<PyValue, PyError> {
         .unwrap_or(Ok(PyValue::Null))
 }
 
-/// `_extract_messages`: `DisconSchedule.messages` as a list (may be absent).
-fn extract_messages(html: &str) -> Result<Vec<PyValue>, PyError> {
-    match extract_json(html, "messages") {
-        Err(err) if err.class == "ParseError" => Ok(Vec::new()),
-        Err(err) => Err(err),
-        Ok(PyValue::Null) => Ok(Vec::new()),
-        Ok(value) => Ok(value.into_list().unwrap_or_else(|value| vec![value])),
-    }
-}
-
 /// `_as_collection`: a list or dict as it is, a falsy value as `[]`, anything else in a list.
 pub fn as_collection(value: Option<&PyValue>) -> PyValue {
     match value {
@@ -343,6 +333,64 @@ pub fn normalize_streets(value: &PyValue) -> Result<Vec<String>, ParseFailure> {
     }
 }
 
+/// Single-pass index of all `DisconSchedule.` byte offsets in `html`.
+fn discon_schedule_positions(html: &str) -> Vec<usize> {
+    const NEEDLE: &str = "DisconSchedule.";
+    let mut positions = Vec::new();
+    let mut from = 0;
+    while let Some(found) = html[from..].find(NEEDLE) {
+        let start = from + found;
+        positions.push(start);
+        from = start + 1;
+    }
+    positions
+}
+
+fn assignments_indexed<'a>(
+    html: &'a str,
+    positions: &'a [usize],
+    name: &'a str,
+) -> impl Iterator<Item = usize> + 'a {
+    const PREFIX_LEN: usize = "DisconSchedule.".len();
+    positions.iter().filter_map(move |&start| {
+        let after_dot = start + PREFIX_LEN;
+        let tail = html.get(after_dot..)?;
+        let rest = tail.strip_prefix(name)?.trim_start_matches(is_space);
+        let value = rest.strip_prefix('=')?;
+        Some(html.len() - value.trim_start_matches(is_space).len())
+    })
+}
+
+fn extract_json_indexed(html: &str, positions: &[usize], name: &str) -> Result<PyValue, ParseFailure> {
+    let Some(pos) = assignments_indexed(html, positions, name).next() else {
+        return Err(parse_error(format!(
+            "На сторінці немає DisconSchedule.{name}"
+        )));
+    };
+    match raw_decode(html, pos) {
+        Ok((value, _)) => Ok(value),
+        Err(DecodeError::Json(exc)) => Err(parse_error(format!(
+            "DisconSchedule.{name}: некоректний JSON ({exc})"
+        ))),
+        Err(DecodeError::Other(err)) => Err(err),
+    }
+}
+
+fn extract_literal_indexed(html: &str, positions: &[usize], name: &str) -> Result<PyValue, PyError> {
+    assignments_indexed(html, positions, name)
+        .find_map(|pos| literal(&html[pos..]))
+        .unwrap_or(Ok(PyValue::Null))
+}
+
+fn extract_messages_indexed(html: &str, positions: &[usize]) -> Result<Vec<PyValue>, PyError> {
+    match extract_json_indexed(html, positions, "messages") {
+        Err(err) if err.class == "ParseError" => Ok(Vec::new()),
+        Err(err) => Err(err),
+        Ok(PyValue::Null) => Ok(Vec::new()),
+        Ok(value) => Ok(value.into_list().unwrap_or_else(|value| vec![value])),
+    }
+}
+
 /// `parse(html, *, fetched_at=None, messages=None)`. `messages` comes from the fetcher when it
 /// can read the JS context: `DisconSchedule.messages` is not in the HTML.
 pub fn parse(
@@ -350,13 +398,14 @@ pub fn parse(
     fetched_at: Option<jiff::Timestamp>,
     messages: Option<&PyValue>,
 ) -> Result<Snapshot, ParseFailure> {
-    if !html.contains("DisconSchedule") {
+    let positions = discon_schedule_positions(html);
+    if positions.is_empty() && !html.contains("DisconSchedule") {
         return Err(parse_error("Схоже, це не сторінка відключень ДТЕК"));
     }
-    let address_catalog = extract_json(html, "streets")?;
+    let address_catalog = extract_json_indexed(html, &positions, "streets")?;
     let streets = normalize_streets(&address_catalog)?;
-    let preset = extract_json(html, "preset")?;
-    let fact = extract_json(html, "fact")?;
+    let preset = extract_json_indexed(html, &positions, "preset")?;
+    let fact = extract_json_indexed(html, &positions, "fact")?;
     let (Ok(preset), Ok(fact)) = (preset.into_dict(), fact.into_dict()) else {
         return Err(parse_error(
             "DisconSchedule.preset/fact мають бути об’єктами",
@@ -364,18 +413,18 @@ pub fn parse(
     };
     let mut flags = IndexMap::new();
     for name in FLAG_FIELDS {
-        let value = extract_literal(html, name)?;
+        let value = extract_literal_indexed(html, &positions, name)?;
         if value != PyValue::Null {
             flags.insert(name.to_string(), value);
         }
     }
-    let page_messages = extract_messages(html)?;
+    let page_messages = extract_messages_indexed(html, &positions)?;
     let messages = if page_messages.is_empty() {
         as_collection(messages)
     } else {
         PyValue::List(page_messages)
     };
-    let current_week_day_index = extract_literal(html, "currentWeekDayIndex")?;
+    let current_week_day_index = extract_literal_indexed(html, &positions, "currentWeekDayIndex")?;
     let source_update = match fact.get("update") {
         Some(update) if update.truthy() => update.clone(),
         _ => preset.get("updateFact").cloned().unwrap_or(PyValue::Null),

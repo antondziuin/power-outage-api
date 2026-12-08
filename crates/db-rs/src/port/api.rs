@@ -1005,9 +1005,10 @@ impl Database {
             .map_err(sqlite_error)?;
         conn.set_prepared_statement_cache_capacity(256);
         if let Some(settings) = self.shared.settings {
+            let reader_cache_mib = settings.cache_mib.min(8);
             let pragmas = format!(
                 "PRAGMA query_only = ON; PRAGMA cache_size = {}; PRAGMA mmap_size = {}; PRAGMA temp_store = MEMORY;",
-                -settings.cache_mib * 1024,
+                -reader_cache_mib * 1024,
                 settings.mmap_mib * 1024 * 1024,
             );
             let _ = conn.execute_batch(&pragmas);

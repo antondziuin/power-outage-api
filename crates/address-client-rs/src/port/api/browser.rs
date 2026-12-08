@@ -86,7 +86,7 @@ impl AddressFetcher for BrowserFetcher {
         url: &'a str,
         proxy_fallback: bool,
     ) -> BoxFuture<'a, Result<(), ProxyError>> {
-        Box::pin(async move { self.fetch_with(url, proxy_fallback).await.map(drop) })
+        Box::pin(async move { self.ensure_loaded_with(url, proxy_fallback).await })
     }
 
     fn has_fetch_via_proxy(&self) -> bool {
@@ -94,7 +94,7 @@ impl AddressFetcher for BrowserFetcher {
     }
 
     fn fetch_via_proxy<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<(), ProxyError>> {
-        Box::pin(async move { BrowserFetcher::fetch_via_proxy(self, url).await.map(drop) })
+        Box::pin(async move { BrowserFetcher::ensure_loaded_via_proxy(self, url).await })
     }
 
     fn has_proxyhub_fallback(&self) -> bool {
@@ -102,18 +102,14 @@ impl AddressFetcher for BrowserFetcher {
     }
 
     fn fetch_via_proxyhub<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<(), ProxyError>> {
-        Box::pin(async move {
-            BrowserFetcher::fetch_via_proxyhub_only(self, url)
-                .await
-                .map(drop)
-        })
+        Box::pin(async move { BrowserFetcher::ensure_loaded_via_proxyhub_only(self, url).await })
     }
 
     fn save_storage_state<'a>(
         &'a self,
         guard: &'a Self::Guard<'_>,
     ) -> BoxFuture<'a, Result<(), ProxyError>> {
-        Box::pin(self.save_storage_state_locked(guard))
+        Box::pin(self.save_storage_state_debounced_locked(guard, std::time::Duration::from_secs(60)))
     }
 
     fn can_park(&self) -> bool {
@@ -122,6 +118,7 @@ impl AddressFetcher for BrowserFetcher {
 
     fn park<'a>(&'a self, guard: &'a mut Self::Guard<'_>) -> BoxFuture<'a, ()> {
         Box::pin(async move {
+            let _ = self.save_storage_state_locked(guard).await;
             self.park_locked(guard).await;
         })
     }

@@ -1081,8 +1081,8 @@ pub struct Pool {
     idle: Mutex<Vec<(Origin, Conn, Instant)>>,
 }
 
-const MAX_KEEPALIVE: usize = 20;
-const KEEPALIVE_EXPIRY: Duration = Duration::from_secs(5);
+const MAX_KEEPALIVE: usize = 32;
+const KEEPALIVE_EXPIRY: Duration = Duration::from_secs(45);
 
 impl Pool {
     fn idle(&self) -> std::sync::MutexGuard<'_, Vec<(Origin, Conn, Instant)>> {

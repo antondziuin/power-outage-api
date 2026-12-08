@@ -196,24 +196,35 @@ impl Connection {
         if let Some(log) = &self.log {
             log(Direction::Received, text);
         }
-        let Ok(message) = serde_json::from_str::<Value>(text) else {
+        // Fast-path drop of high-volume `Network.*` CDP events before full JSON DOM allocation:
+        // Chromium emits `{"method":"Network...."` (optionally with `"sessionId":...` and never
+        // with a top-level `"id"`). No listener consumes `Network.*` events.
+        let trimmed = text.trim_start();
+        if trimmed.starts_with("{\"method\":\"Network.")
+            || (trimmed.starts_with("{\"sessionId\":")
+                && trimmed.contains("\"method\":\"Network.")
+                && !trimmed.starts_with("{\"id\":"))
+        {
+            return;
+        }
+        let Ok(Value::Object(mut message)) = serde_json::from_str::<Value>(text) else {
             return;
         };
         if let Some(id) = message.get("id").and_then(Value::as_u64) {
             let Some((method, reply)) = lock(&self.routes).pending.remove(&id) else {
                 return;
             };
-            let result = match message.get("error") {
+            let result = match message.remove("error") {
                 Some(error) => Err(Error::protocol(
                     &method,
                     error.get("message").and_then(Value::as_str).unwrap_or(""),
                 )),
-                None => Ok(message.get("result").cloned().unwrap_or(json!({}))),
+                None => Ok(message.remove("result").unwrap_or_else(|| json!({}))),
             };
             let _ = reply.send(result);
             return;
         }
-        let Some(method) = message.get("method").and_then(Value::as_str) else {
+        let Some(Value::String(method)) = message.remove("method") else {
             return;
         };
         // `Network.enable` is sent only so Chromium honors `Fetch.enable` and
@@ -223,13 +234,13 @@ impl Connection {
         if method.starts_with("Network.") {
             return;
         }
-        let session_id = message
-            .get("sessionId")
-            .and_then(Value::as_str)
-            .map(str::to_string);
+        let session_id = match message.remove("sessionId") {
+            Some(Value::String(s)) => Some(s),
+            _ => None,
+        };
         let event = Event {
-            method: method.to_string(),
-            params: message.get("params").cloned().unwrap_or(json!({})),
+            method,
+            params: message.remove("params").unwrap_or_else(|| json!({})),
             session_id: session_id.clone(),
         };
         let key = session_id.unwrap_or_default();

@@ -177,6 +177,9 @@ pub struct Options<H> {
     pub legacy_proxy_pool_enabled: bool,
     /// Optional wrapper applied to each lazily-created `AddressClient` (e.g. remote-first DTEK worker).
     pub wrap_address_client: Option<WrapAddressClient>,
+    /// When true, spread pollers evenly per adapter class (`0/class_n .. (class_n-1)/class_n`)
+    /// so heavy Chromium sources never bunch up at the start of the poll interval.
+    pub phase_by_adapter: bool,
 }
 
 impl<H> Options<H> {
@@ -205,6 +208,7 @@ impl<H> Options<H> {
             provider_clients: ProviderClients::default(),
             legacy_proxy_pool_enabled: true,
             wrap_address_client: None,
+            phase_by_adapter: false,
         }
     }
 }
@@ -367,7 +371,23 @@ impl<H: LookupHttp + Send + 'static> SourceService<H> {
         let builtin = builtin_sources();
         let enabled: Vec<_> = sources.values().filter(|s| s.enabled).collect();
         let mut pollers = IndexMap::new();
+        let mut class_totals: IndexMap<&str, usize> = IndexMap::new();
+        for source in &enabled {
+            *class_totals.entry(source.adapter.as_str()).or_insert(0) += 1;
+        }
+        let mut class_seen: IndexMap<&str, usize> = IndexMap::new();
         for (index, source) in enabled.iter().enumerate() {
+            let class_index = {
+                let entry = class_seen.entry(source.adapter.as_str()).or_insert(0);
+                let idx = *entry;
+                *entry += 1;
+                idx
+            };
+            let class_total = class_totals
+                .get(source.adapter.as_str())
+                .copied()
+                .unwrap_or(1)
+                .max(1);
             let mut adapter = adapters_rs::port::api::get_adapter(&source.adapter)?;
             let source_settings = Arc::new(source.settings_for(&settings, &o.project_root)?);
             let fallback = (settings.schedule_fallback_enabled
@@ -402,10 +422,14 @@ impl<H: LookupHttp + Send + 'static> SourceService<H> {
             if let Some(wrap) = &o.wrap_fetcher {
                 fetcher = wrap(&source.id, fetcher);
             }
+            let phase = if o.phase_by_adapter {
+                class_index as f64 / class_total as f64
+            } else {
+                index as f64 / enabled.len() as f64
+            };
             let options = PollerOptions {
                 adapter: Some(adapter),
-                // Sources are spread evenly over the interval instead of starting together.
-                phase: index as f64 / enabled.len() as f64,
+                phase,
                 fallback,
                 env: o.poll_env.clone(),
             };

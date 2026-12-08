@@ -346,6 +346,7 @@ pub fn source_service(
     let lookup = LookupClient::new(Arc::clone(settings), wiring.clock);
     let mut o = source_options(lookup.clone(), project_root, wiring);
     o.legacy_proxy_pool_enabled = legacy_proxy_pool_enabled;
+    o.phase_by_adapter = true;
     if worker_coordinator.is_enabled() {
         let coord_f = Arc::clone(&worker_coordinator);
         o.wrap_fetcher = Some(Arc::new(move |source_id, fetcher| {

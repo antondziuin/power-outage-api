@@ -2,7 +2,7 @@
 //! each fetcher, over the own CDP client of ADR-010 (support crate cdp) in place of
 //! rebrowser-playwright.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -724,6 +724,8 @@ struct SavedStateCache {
     meta_payload: Option<String>,
     meta_stamp: Option<FileStamp>,
     meta_page_session: Option<String>,
+    saved_at: Option<Instant>,
+    saved_page_session: Option<String>,
 }
 
 /// `BrowserFetcher(settings, browsers, park_idle=...)`: its own context in the shared Chromium;
@@ -796,7 +798,37 @@ pub fn py_value_of(value: &JsValue) -> PyValue {
 /// `Error` and an `re.Pattern`); a reference back into a container being read (a cycle) is
 /// `None` (Python: the container itself).
 pub fn py_value_of_serialized(value: &Value) -> PyValue {
-    serialized(value, &mut HashMap::new())
+    let referenced = collect_referenced_ids(value);
+    let mut refs = if referenced.is_empty() {
+        HashMap::new()
+    } else {
+        HashMap::with_capacity(referenced.len())
+    };
+    serialized(value, &referenced, &mut refs)
+}
+
+fn collect_referenced_ids(root: &Value) -> HashSet<u64> {
+    let mut referenced = HashSet::new();
+    let mut stack = vec![root];
+    while let Some(v) = stack.pop() {
+        let Value::Object(o) = v else {
+            continue;
+        };
+        if let Some(r) = o.get("ref").and_then(Value::as_u64) {
+            referenced.insert(r);
+            continue;
+        }
+        if let Some(items) = o.get("a").and_then(Value::as_array) {
+            stack.extend(items.iter());
+        } else if let Some(items) = o.get("o").and_then(Value::as_array) {
+            for item in items {
+                if let Some(child) = item.get("v") {
+                    stack.push(child);
+                }
+            }
+        }
+    }
+    referenced
 }
 
 enum SerFrame<'a> {
@@ -805,14 +837,20 @@ enum SerFrame<'a> {
     FinishObject(u64, Vec<&'a str>),
 }
 
-fn serialized(root: &Value, refs: &mut HashMap<u64, Option<PyValue>>) -> PyValue {
+fn serialized(
+    root: &Value,
+    referenced: &HashSet<u64>,
+    refs: &mut HashMap<u64, Option<PyValue>>,
+) -> PyValue {
     let mut frames = vec![SerFrame::Enter(root)];
     let mut out: Vec<PyValue> = Vec::new();
     while let Some(frame) = frames.pop() {
         match frame {
             SerFrame::FinishArray(id, len) => {
                 let list = PyValue::List(out.split_off(out.len() - len));
-                refs.insert(id, Some(list.clone()));
+                if referenced.contains(&id) {
+                    refs.insert(id, Some(list.clone()));
+                }
                 out.push(list);
             }
             SerFrame::FinishObject(id, keys) => {
@@ -823,7 +861,9 @@ fn serialized(root: &Value, refs: &mut HashMap<u64, Option<PyValue>>) -> PyValue
                         .map(|(k, v)| (k.to_string(), v))
                         .collect(),
                 );
-                refs.insert(id, Some(dict.clone()));
+                if referenced.contains(&id) {
+                    refs.insert(id, Some(dict.clone()));
+                }
                 out.push(dict);
             }
             SerFrame::Enter(v) => {
@@ -873,7 +913,9 @@ fn serialized(root: &Value, refs: &mut HashMap<u64, Option<PyValue>>) -> PyValue
                     continue;
                 }
                 if let Some(items) = o.get("a").and_then(Value::as_array) {
-                    refs.insert(id, None);
+                    if referenced.contains(&id) {
+                        refs.insert(id, None);
+                    }
                     frames.push(SerFrame::FinishArray(id, items.len()));
                     for item in items.iter().rev() {
                         frames.push(SerFrame::Enter(item));
@@ -881,7 +923,9 @@ fn serialized(root: &Value, refs: &mut HashMap<u64, Option<PyValue>>) -> PyValue
                     continue;
                 }
                 if let Some(items) = o.get("o").and_then(Value::as_array) {
-                    refs.insert(id, None);
+                    if referenced.contains(&id) {
+                        refs.insert(id, None);
+                    }
                     let kept: Vec<(&str, &Value)> = items
                         .iter()
                         .filter_map(|item| {
@@ -1497,6 +1541,34 @@ impl BrowserFetcher {
         self.save_storage_state_locked(&s).await
     }
 
+    /// `await fetcher.save_storage_state()` under the fetcher's lock, debounced by `min_interval`
+    /// for the same page session so per-street AJAX loops do not hammer CDP `storage_state()`.
+    pub async fn save_storage_state_debounced_locked(
+        &self,
+        s: &Session,
+        min_interval: Duration,
+    ) -> Result<(), ProxyError> {
+        let Some(page) = s.page.as_ref() else {
+            return Ok(());
+        };
+        let page_session = page.session();
+        {
+            let cache = self.last_saved.lock().unwrap_or_else(|e| e.into_inner());
+            if cache.saved_page_session.as_deref() == Some(page_session)
+                && cache
+                    .saved_at
+                    .is_some_and(|at| at.elapsed() < min_interval)
+            {
+                return Ok(());
+            }
+        }
+        self.save_storage_state_locked(s).await?;
+        let mut cache = self.last_saved.lock().unwrap_or_else(|e| e.into_inner());
+        cache.saved_at = Some(Instant::now());
+        cache.saved_page_session = Some(page_session.to_string());
+        Ok(())
+    }
+
     /// `await fetcher.save_storage_state()` under the fetcher's lock, which the caller holds
     /// (the original's method takes no lock): the checked session's cookies into
     /// `<POWER_BROWSER_STATE_DIR>/<host>.json` (through an exclusive `0o600` temporary file)
@@ -1767,11 +1839,32 @@ impl BrowserFetcher {
         url: &str,
         proxy_fallback: bool,
     ) -> Result<FetchResult, ProxyError> {
+        self.fetch_with_mode(url, proxy_fallback, true).await
+    }
+
+    /// Loads `url` and verifies `DisconSchedule` is present without transferring multi-MB
+    /// `outerHTML` or evaluating `MESSAGES_JS` (used by `DtekAddressClient::ensure_loaded_page`).
+    pub async fn ensure_loaded_with(
+        &self,
+        url: &str,
+        proxy_fallback: bool,
+    ) -> Result<(), ProxyError> {
+        self.fetch_with_mode(url, proxy_fallback, false)
+            .await
+            .map(drop)
+    }
+
+    async fn fetch_with_mode(
+        &self,
+        url: &str,
+        proxy_fallback: bool,
+        load_content: bool,
+    ) -> Result<FetchResult, ProxyError> {
         let mut cancel_dispose = CancelSessionDispose {
             fetcher: self,
             armed: self.park_idle && self.browsers.dispose_on_park(),
         };
-        let result = self.fetch_locked(url, proxy_fallback).await;
+        let result = self.fetch_locked(url, proxy_fallback, load_content).await;
         cancel_dispose.armed = false;
         if self.park_idle {
             self.park().await;
@@ -1781,12 +1874,25 @@ impl BrowserFetcher {
 
     /// `await fetcher.fetch_via_proxy(url)`: the proxy rounds only, then the park.
     pub async fn fetch_via_proxy(&self, url: &str) -> Result<FetchResult, ProxyError> {
+        self.fetch_via_proxy_mode(url, true).await
+    }
+
+    /// Like [`Self::fetch_via_proxy`] without transferring `outerHTML` or `MESSAGES_JS`.
+    pub async fn ensure_loaded_via_proxy(&self, url: &str) -> Result<(), ProxyError> {
+        self.fetch_via_proxy_mode(url, false).await.map(drop)
+    }
+
+    async fn fetch_via_proxy_mode(
+        &self,
+        url: &str,
+        load_content: bool,
+    ) -> Result<FetchResult, ProxyError> {
         let mut cancel_dispose = CancelSessionDispose {
             fetcher: self,
             armed: self.park_idle && self.browsers.dispose_on_park(),
         };
         let mut s = self.session.lock().await;
-        let r = self.via_proxy(&mut s, url, None).await;
+        let r = self.via_proxy(&mut s, url, None, load_content).await;
         cancel_dispose.armed = false;
         if self.park_idle {
             self.park_locked(&mut s).await;
@@ -1804,6 +1910,21 @@ impl BrowserFetcher {
     /// Loads `url` strictly via ProxyHub (bypassing the primary home proxy); used when an
     /// address AJAX lookup hits an Incapsula/CAPTCHA stub on the primary channel.
     pub async fn fetch_via_proxyhub_only(&self, url: &str) -> Result<FetchResult, ProxyError> {
+        self.fetch_via_proxyhub_only_mode(url, true).await
+    }
+
+    /// Like [`Self::fetch_via_proxyhub_only`] without transferring `outerHTML` or `MESSAGES_JS`.
+    pub async fn ensure_loaded_via_proxyhub_only(&self, url: &str) -> Result<(), ProxyError> {
+        self.fetch_via_proxyhub_only_mode(url, false)
+            .await
+            .map(drop)
+    }
+
+    async fn fetch_via_proxyhub_only_mode(
+        &self,
+        url: &str,
+        load_content: bool,
+    ) -> Result<FetchResult, ProxyError> {
         let Some(hub) = self.active_proxy_hub() else {
             return Err(fetch_error("ProxyHub не налаштовано"));
         };
@@ -1816,7 +1937,16 @@ impl BrowserFetcher {
         let nav_timeout = self.settings.get().browser_timeout.max(config.read_timeout);
         let limit = operation_timeout(&self.settings.get()).max(nav_timeout + 15.0);
         let r = match self
-            .via_proxyhub(&mut s, url, &config, &hub, nav_timeout, limit, true)
+            .via_proxyhub(
+                &mut s,
+                url,
+                &config,
+                &hub,
+                nav_timeout,
+                limit,
+                true,
+                load_content,
+            )
             .await?
         {
             Some(result) => Ok(result),
@@ -1831,14 +1961,15 @@ impl BrowserFetcher {
         r
     }
 
-    /// One page load on `page`: `goto`, the readiness wait and the HTML; with the messages
-    /// when the HTML has `DisconSchedule`, else `None`.
+    /// One page load on `page`: `goto`, the readiness wait and the HTML (when `load_content` is
+    /// true) or a lightweight `DisconSchedule` presence probe (when `load_content` is false).
     async fn load(
         &self,
         page: &Page,
         url: &str,
         nav_ms: f64,
         limit: f64,
+        load_content: bool,
     ) -> Result<Option<FetchResult>, ProxyError> {
         let goto = async {
             page.goto(url, WaitUntil::DomContentLoaded, nav_ms)
@@ -1848,6 +1979,23 @@ impl BrowserFetcher {
         bounded(goto, limit, "goto").await?;
         let ready = async { page.wait_for_function(READY_JS).await.map_err(cdp_error) };
         bounded(ready, limit, "wait_for_function").await?;
+        if !load_content {
+            const HAS_SCHEDULE_JS: &str = "() => Boolean(typeof DisconSchedule !== 'undefined' || (document.documentElement && document.documentElement.innerHTML.includes('DisconSchedule')))";
+            let present = bounded(
+                async { page.evaluate(HAS_SCHEDULE_JS).await.map_err(cdp_error) },
+                limit,
+                "evaluate",
+            )
+            .await?;
+            return if matches!(present, JsValue::Json(Value::Bool(true))) {
+                Ok(Some(FetchResult {
+                    html: String::new(),
+                    messages: PyValue::Null,
+                }))
+            } else {
+                Ok(None)
+            };
+        }
         let html = bounded(
             async { page.content().await.map_err(cdp_error) },
             limit,
@@ -1873,10 +2021,11 @@ impl BrowserFetcher {
         &self,
         url: &str,
         proxy_fallback: bool,
+        load_content: bool,
     ) -> Result<FetchResult, ProxyError> {
         let mut s = self.session.lock().await;
         if self.settings.get().provider_proxy_required {
-            return self.via_proxy(&mut s, url, None).await;
+            return self.via_proxy(&mut s, url, None, load_content).await;
         }
         s.desired_proxy = None;
         s.desired_proxy_options = None;
@@ -1896,6 +2045,7 @@ impl BrowserFetcher {
                     url,
                     self.settings.get().browser_timeout * 1000.0,
                     limit,
+                    load_content,
                 );
                 let loaded = loaded.await?;
                 if loaded.is_some() {
@@ -1959,7 +2109,7 @@ impl BrowserFetcher {
             }
         }
         if proxy_enabled {
-            return self.via_proxy(&mut s, url, last_error).await;
+            return self.via_proxy(&mut s, url, last_error, load_content).await;
         }
         Err(last_error.unwrap_or_else(|| fetch_error("Опитування через браузер не вдалося")))
     }
@@ -1972,6 +2122,7 @@ impl BrowserFetcher {
         s: &mut Session,
         url: &str,
         primary_error: Option<ProxyError>,
+        load_content: bool,
     ) -> Result<FetchResult, ProxyError> {
         let mandatory = required_provider_proxy(Some(&*self.settings.get()))?;
         let config = match &mandatory {
@@ -1998,7 +2149,16 @@ impl BrowserFetcher {
             && hub.mode() == ProxyHubMode::Primary
         {
             if let Some(result) = self
-                .via_proxyhub(s, url, &config, hub, nav_timeout, limit, false)
+                .via_proxyhub(
+                    s,
+                    url,
+                    &config,
+                    hub,
+                    nav_timeout,
+                    limit,
+                    false,
+                    load_content,
+                )
                 .await?
             {
                 return Ok(result);
@@ -2042,7 +2202,8 @@ impl BrowserFetcher {
                     let _slot = self.browsers.navigation().await;
                     started = self.now();
                     let page = self.ensure_page(s, round == 0).await?;
-                    self.load(&page, url, nav_timeout * 1000.0, limit).await
+                    self.load(&page, url, nav_timeout * 1000.0, limit, load_content)
+                        .await
                 }
                 .await;
                 match outcome {
@@ -2115,13 +2276,24 @@ impl BrowserFetcher {
         if proxy_error.is_some() {
             if let Some(hub) = active_hub.as_ref() {
                 if let Some(result) = self
-                    .via_proxyhub(s, url, &config, hub, nav_timeout, limit, !self.park_idle)
+                    .via_proxyhub(
+                        s,
+                        url,
+                        &config,
+                        hub,
+                        nav_timeout,
+                        limit,
+                        !self.park_idle,
+                        load_content,
+                    )
                     .await?
                 {
                     return Ok(result);
                 }
             } else if mandatory.is_none()
-                && let Some(result) = self.via_pool(s, url, &config, nav_timeout, limit).await?
+                && let Some(result) = self
+                    .via_pool(s, url, &config, nav_timeout, limit, load_content)
+                    .await?
             {
                 return Ok(result);
             }
@@ -2142,6 +2314,7 @@ impl BrowserFetcher {
         nav_timeout: f64,
         limit: f64,
         keep_bridge_route_on_success: bool,
+        load_content: bool,
     ) -> Result<Option<FetchResult>, ProxyError> {
         let cfg = hub.config();
         let max_attempts = cfg.max_retries.max(1);
@@ -2203,7 +2376,8 @@ impl BrowserFetcher {
                 let _slot = self.browsers.navigation().await;
                 started = self.now();
                 let page = self.ensure_page(s, false).await?;
-                self.load(&page, url, nav_timeout * 1000.0, limit).await
+                self.load(&page, url, nav_timeout * 1000.0, limit, load_content)
+                    .await
             }
             .await;
             let dur = self.since(started);
@@ -2308,6 +2482,7 @@ impl BrowserFetcher {
         config: &ProxyConfig,
         nav_timeout: f64,
         limit: f64,
+        load_content: bool,
     ) -> Result<Option<FetchResult>, ProxyError> {
         let pool = self.env.pool.clone().unwrap_or_else(get_active_proxy_pool);
         let exclude = Exclude {
@@ -2334,17 +2509,13 @@ impl BrowserFetcher {
                     let _slot = self.browsers.navigation().await;
                     started = self.now();
                     let page = self.ensure_page(s, false).await?;
-                    let goto = async { page.goto(url, WaitUntil::DomContentLoaded, nav_timeout * 1000.0).await.map_err(cdp_error) };
-                    bounded(goto, limit, "goto").await?;
-                    let ready = async { page.wait_for_function(READY_JS).await.map_err(cdp_error) };
-                    bounded(ready, limit, "wait_for_function").await?;
-                    let html = bounded(async { page.content().await.map_err(cdp_error) }, limit, "content").await?;
+                    let loaded = self
+                        .load(&page, url, nav_timeout * 1000.0, limit, load_content)
+                        .await?;
                     let dur = self.since(started);
-                    if !html.contains("DisconSchedule") {
+                    let Some(result) = loaded else {
                         return Ok(None);
-                    }
-                    let messages = async { page.evaluate_serialized(MESSAGES_JS).await.map_err(cdp_error) };
-                    let messages = bounded(messages, limit, "evaluate").await?;
+                    };
                     pool.report_usage(&cfg.host, cfg.port, true, Some(dur), Some(&proto), None)?;
                     self.record(url, Entry {
                         channel: "proxy",
@@ -2358,7 +2529,7 @@ impl BrowserFetcher {
                         ),
                         error: None,
                     });
-                    Ok(Some(FetchResult { html, messages: py_value_of_serialized(&messages) }))
+                    Ok(Some(result))
                 }
                 .await;
                 let pool_err = match outcome {

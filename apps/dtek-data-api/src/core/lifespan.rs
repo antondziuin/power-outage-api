@@ -208,7 +208,7 @@ impl Steps for Live<'_> {
                 }
             }
         }
-        if self.state.module.worker_coordinator.is_enabled() {
+        {
             let browsers = Arc::clone(&self.state.module.service.browsers);
             let mut shutdown_rx = self.state.module.worker_coordinator.subscribe_shutdown();
             tokio::spawn(async move {

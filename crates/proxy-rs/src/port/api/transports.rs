@@ -1,7 +1,7 @@
 //! The httpx transports of `proxy.py`: `Socks5hTransport`, `Socks4Transport`,
 //! `HttpProxyTransport` (`proxy.py:603-1070`) and `AutoProxyTransport` (`proxy.py:1073`).
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use base64::Engine;
 use logs_rs::port::api::ProviderRequest;
@@ -80,42 +80,49 @@ impl rustls::client::danger::ServerCertVerifier for NoVerify {
     }
 }
 
+static DEFAULT_TLS_CONFIG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
+static INSECURE_TLS_CONFIG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
+static DEFAULT_DIRECT_POOL: OnceLock<Arc<Pool>> = OnceLock::new();
+static INSECURE_DIRECT_POOL: OnceLock<Arc<Pool>> = OnceLock::new();
+
 impl Verify {
     /// `create_ssl_context(verify=...)` with `ssl_context.set_alpn_protocols(["http/1.1"])`.
     pub fn client_config(&self) -> Arc<rustls::ClientConfig> {
-        #[allow(deprecated)]
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let builder = || {
-            rustls::ClientConfig::builder_with_provider(provider.clone())
-                .with_safe_default_protocol_versions()
-        };
-        let mut config = match self {
-            Verify::Config(config) => return config.clone(),
-            Verify::Default => {
+        match self {
+            Verify::Config(config) => config.clone(),
+            Verify::Default => Arc::clone(DEFAULT_TLS_CONFIG.get_or_init(|| {
+                #[allow(deprecated)]
+                let provider = Arc::new(rustls::crypto::ring::default_provider());
                 let roots = rustls::RootCertStore::from_iter(
                     webpki_roots::TLS_SERVER_ROOTS.iter().cloned(),
                 );
-                match builder() {
+                let mut config = match rustls::ClientConfig::builder_with_provider(provider)
+                    .with_safe_default_protocol_versions()
+                {
                     Ok(b) => b.with_root_certificates(roots).with_no_client_auth(),
-                    Err(_) => {
-                        return Arc::new(
-                            rustls::ClientConfig::builder()
-                                .with_root_certificates(rustls::RootCertStore::empty())
-                                .with_no_client_auth(),
-                        );
-                    }
-                }
-            }
-            Verify::Insecure => match builder() {
-                Ok(b) => b
-                    .dangerous()
-                    .with_custom_certificate_verifier(Arc::new(NoVerify(provider.clone())))
-                    .with_no_client_auth(),
-                Err(_) => return Verify::Default.client_config(),
-            },
-        };
-        config.alpn_protocols = vec![b"http/1.1".to_vec()];
-        Arc::new(config)
+                    Err(_) => rustls::ClientConfig::builder()
+                        .with_root_certificates(rustls::RootCertStore::empty())
+                        .with_no_client_auth(),
+                };
+                config.alpn_protocols = vec![b"http/1.1".to_vec()];
+                Arc::new(config)
+            })),
+            Verify::Insecure => Arc::clone(INSECURE_TLS_CONFIG.get_or_init(|| {
+                #[allow(deprecated)]
+                let provider = Arc::new(rustls::crypto::ring::default_provider());
+                let mut config = match rustls::ClientConfig::builder_with_provider(provider.clone())
+                    .with_safe_default_protocol_versions()
+                {
+                    Ok(b) => b
+                        .dangerous()
+                        .with_custom_certificate_verifier(Arc::new(NoVerify(provider)))
+                        .with_no_client_auth(),
+                    Err(_) => return Verify::Default.client_config(),
+                };
+                config.alpn_protocols = vec![b"http/1.1".to_vec()];
+                Arc::new(config)
+            })),
+        }
     }
 }
 
@@ -590,11 +597,28 @@ pub struct DirectTransport {
     backend: Arc<dyn NetworkBackend>,
     tls: Arc<rustls::ClientConfig>,
     pool: Arc<Pool>,
+    shared_pool: bool,
 }
 
 impl DirectTransport {
     pub fn new(verify: Verify) -> Self {
-        Self::with_backend(verify, Arc::new(TcpBackend))
+        let (pool, shared_pool) = match &verify {
+            Verify::Default => (
+                Arc::clone(DEFAULT_DIRECT_POOL.get_or_init(Arc::default)),
+                true,
+            ),
+            Verify::Insecure => (
+                Arc::clone(INSECURE_DIRECT_POOL.get_or_init(Arc::default)),
+                true,
+            ),
+            Verify::Config(_) => (Arc::default(), false),
+        };
+        DirectTransport {
+            backend: Arc::new(TcpBackend),
+            tls: verify.client_config(),
+            pool,
+            shared_pool,
+        }
     }
 
     /// [`DirectTransport::new`] over another network backend.
@@ -603,6 +627,7 @@ impl DirectTransport {
             backend,
             tls: verify.client_config(),
             pool: Arc::default(),
+            shared_pool: false,
         }
     }
 
@@ -650,7 +675,9 @@ impl Transport for DirectTransport {
     }
 
     fn close(&self) {
-        self.pool.clear();
+        if !self.shared_pool {
+            self.pool.clear();
+        }
     }
 }
 

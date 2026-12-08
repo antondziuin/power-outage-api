@@ -1,6 +1,6 @@
 //! `OeOutageFetcher`: the OE_OUTAGE_DATA JSON over httpx, two attempts within one time budget.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use config_rs::port::api::Settings;
@@ -47,12 +47,34 @@ const TASK_LEVELS: usize = 4;
 /// `RecursionError` exactly where the lower limit does (those texts name no position); any other
 /// outcome is the text's own.
 fn loads_in_task(text: &str) -> Result<(), py_value::PyError> {
-    let open = text.bytes().filter(|b| matches!(b, b'[' | b'{')).count();
-    if open + 2 * TASK_LEVELS >= 2998
-        && let Err(e) = super::loads(&format!("{}{text}", "[".repeat(TASK_LEVELS)))
-        && e.class == "RecursionError"
-    {
-        return Err(e);
+    let mut open = 0usize;
+    let mut digit_run = 0usize;
+    let mut long_int = false;
+    for b in text.bytes() {
+        if matches!(b, b'[' | b'{') {
+            open += 1;
+            digit_run = 0;
+        } else if b.is_ascii_digit() {
+            digit_run += 1;
+            if digit_run > 4300 {
+                long_int = true;
+            }
+        } else {
+            digit_run = 0;
+        }
+    }
+    if open + 2 * TASK_LEVELS >= 2998 {
+        if let Err(e) = super::loads(&format!("{}{text}", "[".repeat(TASK_LEVELS)))
+            && e.class == "RecursionError"
+        {
+            return Err(e);
+        }
+        return super::loads(text).map(drop);
+    }
+    // Zero-allocation syntax validation fast path; fall back to `super::loads` on long integer
+    // literals (>4300 digits) or errors so Python-specific limits and messages match verbatim.
+    if !long_int && serde_json::from_str::<serde::de::IgnoredAny>(text).is_ok() {
+        return Ok(());
     }
     super::loads(text).map(drop)
 }
@@ -105,12 +127,21 @@ impl From<ProxyError> for Failed {
     }
 }
 
+#[derive(Clone)]
+struct CachedJson {
+    url: String,
+    etag: String,
+    body: String,
+}
+
 /// `OeOutageFetcher(settings, transport=...)`.
 pub struct OeOutageFetcher {
     pub settings: SettingsCell,
     /// An explicit httpx transport (the tests' `MockTransport`).
     pub transport: Option<Arc<dyn Transport>>,
     pub env: FetchEnv,
+    /// Cached `ETag` + decoded body for live HTTP polling (`transport.is_none()` only).
+    etag_cache: Mutex<Option<CachedJson>>,
 }
 
 impl OeOutageFetcher {
@@ -130,6 +161,7 @@ impl OeOutageFetcher {
             settings: SettingsCell::new(settings),
             transport,
             env,
+            etag_cache: Mutex::new(None),
         }
     }
 
@@ -230,11 +262,37 @@ impl OeOutageFetcher {
             write: t,
             pool: t,
         };
-        let client = self.env.client(transport, Some(headers), timeouts, false);
+        let cached = if self.transport.is_none() {
+            self.etag_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .filter(|c| c.url == url)
+                .cloned()
+        } else {
+            None
+        };
+        let mut req_headers = headers.clone();
+        if let Some(ref c) = cached {
+            req_headers.push(("If-None-Match".into(), c.etag.clone()));
+        }
+        let client = self.env.client(transport, Some(&req_headers), timeouts, false);
         for n in 0..2 {
             attempt.store(n, Ordering::SeqCst);
-            match Self::once(&client, url).await {
-                Ok(text) => return Ok(text),
+            match Self::once(&client, url, cached.as_ref()).await {
+                Ok((text, new_etag)) => {
+                    if self.transport.is_none()
+                        && let Some(etag) = new_etag
+                    {
+                        *self.etag_cache.lock().unwrap_or_else(|e| e.into_inner()) =
+                            Some(CachedJson {
+                                url: url.to_string(),
+                                etag,
+                                body: text.clone(),
+                            });
+                    }
+                    return Ok(text);
+                }
                 Err(Failed { error, retry }) if n > 0 || !retry => return Err(error),
                 Err(_) => {}
             }
@@ -262,13 +320,29 @@ impl OeOutageFetcher {
     }
 
     /// One attempt: the streamed body within `MAX_RESPONSE_BYTES`, decoded as `utf-8-sig` and
-    /// checked to be JSON.
-    async fn once(client: &ProxyClient, url: &str) -> Result<String, Failed> {
+    /// checked to be JSON. Supports HTTP `304 Not Modified` when `cached` is provided.
+    async fn once(
+        client: &ProxyClient,
+        url: &str,
+        cached: Option<&CachedJson>,
+    ) -> Result<(String, Option<String>), Failed> {
         let mut response = client.stream("GET", url, None, None).await?;
+        if response.status == 304
+            && let Some(hit) = cached
+        {
+            while response.next_bytes(Some(CHUNK)).await?.is_some() {}
+            return Ok((hit.body.clone(), None));
+        }
         if let Err(error) = response.raise_for_status() {
             let retry = response.status == 429 || response.status >= 500;
             return Err(Failed { error, retry });
         }
+        let etag = response
+            .headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("etag"))
+            .map(|(_, v)| v.trim().to_string())
+            .filter(|v| !v.is_empty());
         let mut data = Vec::new();
         while let Some(chunk) = response.next_bytes(Some(CHUNK)).await? {
             if data.len() + chunk.len() > MAX_RESPONSE_BYTES {
@@ -288,7 +362,7 @@ impl OeOutageFetcher {
         let body = data.strip_prefix(&[0xEF, 0xBB, 0xBF][..]).unwrap_or(&data);
         let text = py_io::decode_utf8(body).map_err(|e| fail(e.class, e.message))?;
         loads_in_task(text).map_err(|e| fail(e.class, e.message))?;
-        Ok(text.to_string())
+        Ok((text.to_string(), etag))
     }
 }
 

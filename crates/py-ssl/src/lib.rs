@@ -13,7 +13,7 @@
 #![forbid(unsafe_code)]
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use py_value::PyError;
 use rustls::pki_types::pem::PemObject;
@@ -232,11 +232,14 @@ fn cert_chain(cert: &CertArg) -> Result<ClientAuth, PyError> {
     Ok((chain, key))
 }
 
-fn context(
-    roots: Roots,
-    certs: Option<Vec<CertificateDer<'static>>>,
+static DEFAULT_CERTIFI_CONFIG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
+static DEFAULT_INSECURE_CONFIG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
+
+fn build_client_config(
+    verify: bool,
+    trusted: Option<&[CertificateDer<'static>]>,
     client: Option<ClientAuth>,
-) -> Result<SslContext, PyError> {
+) -> Result<Arc<rustls::ClientConfig>, PyError> {
     #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let provider_for_verify = provider.clone();
@@ -244,11 +247,9 @@ fn context(
     let builder = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(tls_error)?;
-    let verify = roots != Roots::Nothing;
-    let trusted = certs.map(Arc::new);
     let builder = if verify {
         let mut store = rustls::RootCertStore::empty();
-        match &trusted {
+        match trusted {
             Some(certs) => {
                 store.add_parsable_certificates(certs.iter().cloned());
             }
@@ -260,7 +261,6 @@ fn context(
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(NoVerify(provider_for_verify)))
     };
-    let client_cert = client.is_some();
     let mut config = match client {
         Some((chain, key)) => builder.with_client_auth_cert(chain, key).map_err(|_| {
             PyError::new(
@@ -271,6 +271,40 @@ fn context(
         None => builder.with_no_client_auth(),
     };
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    Ok(Arc::new(config))
+}
+
+fn context(
+    roots: Roots,
+    certs: Option<Vec<CertificateDer<'static>>>,
+    client: Option<ClientAuth>,
+) -> Result<SslContext, PyError> {
+    let verify = roots != Roots::Nothing;
+    let client_cert = client.is_some();
+    let trusted = certs.map(Arc::new);
+    let config = if client.is_none() && trusted.is_none() {
+        match roots {
+            Roots::Certifi => {
+                if let Some(cached) = DEFAULT_CERTIFI_CONFIG.get() {
+                    Arc::clone(cached)
+                } else {
+                    let built = build_client_config(true, None, None)?;
+                    Arc::clone(DEFAULT_CERTIFI_CONFIG.get_or_init(|| built))
+                }
+            }
+            Roots::Nothing => {
+                if let Some(cached) = DEFAULT_INSECURE_CONFIG.get() {
+                    Arc::clone(cached)
+                } else {
+                    let built = build_client_config(false, None, None)?;
+                    Arc::clone(DEFAULT_INSECURE_CONFIG.get_or_init(|| built))
+                }
+            }
+            _ => build_client_config(verify, trusted.as_deref().map(Vec::as_slice), client)?,
+        }
+    } else {
+        build_client_config(verify, trusted.as_deref().map(Vec::as_slice), client)?
+    };
     Ok(SslContext {
         verify_mode: if verify {
             VerifyMode::Required
@@ -281,7 +315,7 @@ fn context(
         roots,
         client_cert,
         trusted,
-        config: Arc::new(config),
+        config,
     })
 }
 
