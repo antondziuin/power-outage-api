@@ -733,7 +733,7 @@ fn row_parts(row: &SnapshotRow) -> Result<(Stored, Option<PyValue>), PyError> {
 }
 
 const MAX_READER_POOL: usize = 6;
-type ReaderInit = Arc<dyn Fn(&Connection) -> Result<(), PyError> + Send + Sync>;
+pub type ReaderInit = Arc<dyn Fn(&Connection) -> Result<(), PyError> + Send + Sync>;
 
 struct Shared {
     path: PathBuf,
@@ -975,10 +975,7 @@ impl Database {
 
     /// Registers a per-connection initializer (such as custom SQLite scalar functions)
     /// applied to every WAL reader pool connection in addition to the writer connection.
-    pub fn register_reader_init(
-        &self,
-        init: Arc<dyn Fn(&Connection) -> Result<(), PyError> + Send + Sync>,
-    ) -> Result<(), PyError> {
+    pub fn register_reader_init(&self, init: ReaderInit) -> Result<(), PyError> {
         lock(&self.shared.reader_inits).push(Arc::clone(&init));
         let readers = lock(&self.shared.readers);
         for conn in readers.iter() {
@@ -1727,10 +1724,10 @@ fn full_row(conn: &Connection, id: i64) -> Result<Option<SnapshotRow>, PyError> 
 /// `read` with rusqlite's errors, for the readers of other units (reference-candidates-rs).
 impl ReadDb for Database {
     fn read<R>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<R>) -> rusqlite::Result<R> {
-        if let Ok(Some(reader)) = self.checkout_reader() {
-            if let Some(conn) = reader.conn.as_ref() {
-                return f(conn);
-            }
+        if let Ok(Some(reader)) = self.checkout_reader()
+            && let Some(conn) = reader.conn.as_ref()
+        {
+            return f(conn);
         }
         let guard = self.locked();
         match guard.conn.as_ref() {
