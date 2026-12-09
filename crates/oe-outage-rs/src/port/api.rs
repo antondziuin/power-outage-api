@@ -308,7 +308,28 @@ pub fn parse_loaded(
         _ => return Err(oe("немає опублікованих графіків")),
     };
     let update = fact.get("update").unwrap_or(&null);
-    let provider_updated = timestamp(update, "fact.update", true, Some(&published))?;
+    let mut provider_updated = timestamp(update, "fact.update", true, Some(&published))?;
+    // Some OE_OUTAGE_DATA feeds (e.g. Khmelnytskoblenerho.json) roll the local calendar date
+    // forward right after Kyiv midnight while keeping the previous evening's HH:MM in `fact.update`
+    // (e.g. `lastUpdated=2026-12-08T22:02:22Z` -> `09.12.2026 00:02` Kyiv with `fact.update="09.12.2026 22:50"`).
+    // Recover strictly when `fact.update` is a Kyiv local string on the same Kyiv day as `published`
+    // and shifting back by exactly 1 day places it within 12 hours before `published` and not in the future.
+    if instant(&provider_updated) - now_at > FUTURE_TOLERANCE_US
+        && text(Some(update)).is_some_and(|raw| !raw.contains('T') && !raw.contains('t'))
+        && let Some(published_kyiv) = kyiv().astimezone(published)
+        && published_kyiv.local.0.div_euclid(DAY_US)
+            == provider_updated.local.0.div_euclid(DAY_US)
+        && let Some(prev_local) = provider_updated.local.checked_add(-DAY_US)
+    {
+        let prev_day = kyiv().localize(prev_local);
+        let prev_at = instant(&prev_day);
+        if prev_at <= published_at + FUTURE_TOLERANCE_US
+            && published_at - prev_at <= 12 * 3_600_000_000
+            && prev_at - now_at <= FUTURE_TOLERANCE_US
+        {
+            provider_updated = prev_day;
+        }
+    }
     if instant(&provider_updated) - now_at > FUTURE_TOLERANCE_US {
         return Err(oe("майбутня дата fact.update"));
     }
@@ -599,5 +620,68 @@ mod tests {
         // Mismatched future Z timestamp (not matching fact.update wall clock) MUST still fail.
         let bad_payload = payload.replace("12:32:39.263116Z", "11:10:00.000000Z");
         assert!(parse_payload(&bad_payload, now, Some("Chernihivoblenergo")).is_err());
+    }
+
+    #[test]
+    fn recovers_kyiv_midnight_rollover_future_fact_update_and_rejects_real_future() {
+        let mut hours = serde_json::Map::new();
+        for h in 1..=24 {
+            hours.insert(h.to_string(), serde_json::Value::String("yes".into()));
+        }
+        // Khmelnytskoblenerho midnight bug: lastUpdated=00:02 Kyiv on 09.12, fact.update="09.12.2026 22:50"
+        let payload = serde_json::json!({
+            "regionId": "Khmelnytskoblenerho",
+            "lastUpdated": "2026-12-08T22:02:22.697Z",
+            "fact": {
+                "today": 1796767200,
+                "update": "09.12.2026 22:50",
+                "data": {
+                    "1796767200": {
+                        "GPV1.1": hours,
+                    }
+                }
+            }
+        })
+        .to_string();
+        let now: jiff::Timestamp = "2026-12-09T07:05:00Z".parse().unwrap();
+        let snap = parse_payload(&payload, now, Some("Khmelnytskoblenerho")).unwrap();
+        assert_eq!(
+            snap.source_update,
+            PyValue::Str("2026-12-08T22:50:00+02:00".into())
+        );
+
+        // Real future fact.update (e.g. midday +2h ahead of now/lastUpdated) MUST still fail.
+        let midday_future = serde_json::json!({
+            "regionId": "Khmelnytskoblenerho",
+            "lastUpdated": "2026-12-09T07:00:00Z",
+            "fact": {
+                "today": 1796767200,
+                "update": "09.12.2026 11:00",
+                "data": {
+                    "1796767200": {
+                        "GPV1.1": hours,
+                    }
+                }
+            }
+        })
+        .to_string();
+        assert!(parse_payload(&midday_future, now, Some("Khmelnytskoblenerho")).is_err());
+
+        // ISO future fact.update MUST still fail.
+        let iso_future = serde_json::json!({
+            "regionId": "Khmelnytskoblenerho",
+            "lastUpdated": "2026-12-08T22:02:22.697Z",
+            "fact": {
+                "today": 1796767200,
+                "update": "2026-12-09T22:50:00+02:00",
+                "data": {
+                    "1796767200": {
+                        "GPV1.1": hours,
+                    }
+                }
+            }
+        })
+        .to_string();
+        assert!(parse_payload(&iso_future, now, Some("Khmelnytskoblenerho")).is_err());
     }
 }
