@@ -355,6 +355,7 @@ async fn run_session(
                                         });
                                     }
                                     Ok(accepted_tel) => {
+                                        let slot_guard = BrowserSlotGuard::new(Arc::clone(&guard));
                                         send_json(&out_tx, &WorkerToServer::JobAccepted {
                                             job_id: job_id.clone(),
                                         });
@@ -362,7 +363,6 @@ async fn run_session(
                                             telemetry: accepted_tel,
                                         });
                                         let out_bg = out_tx.clone();
-                                        let guard_bg = Arc::clone(&guard);
                                         let exec_bg = Arc::clone(&executor);
                                         let jobs_bg = Arc::clone(&active_jobs);
                                         let jid = job_id.clone();
@@ -413,7 +413,7 @@ async fn run_session(
                                                 }
                                             }
                                             let pid_after = exec_bg.chromium_pid().await;
-                                            let tel_after = guard_bg.release_browser(pid_after);
+                                            let tel_after = slot_guard.release(pid_after);
                                             send_json(&out_bg, &WorkerToServer::JobResult {
                                                 job_id: jid.clone(),
                                                 outcome: execution.outcome,
@@ -433,8 +433,9 @@ async fn run_session(
                             ServerToWorker::JobCancel { job_id } => {
                                 if let Some(handle) = active_jobs.lock().await.remove(&job_id) {
                                     handle.abort();
+                                    let _ = handle.await;
                                     let pid = executor.chromium_pid().await;
-                                    let tel = guard.release_browser(pid);
+                                    let tel = guard.refresh(pid);
                                     send_json(&out_tx, &WorkerToServer::CapacityUpdate { telemetry: tel });
                                 }
                             }
@@ -482,13 +483,91 @@ async fn run_session(
     let leftover: Vec<JoinHandle<()>> = active_jobs.lock().await.drain().map(|(_, h)| h).collect();
     for h in leftover {
         h.abort();
+        let _ = h.await;
     }
     drop(out_tx);
     let _ = writer.await;
 }
 
+struct BrowserSlotGuard {
+    guard: Arc<MemoryGuard>,
+    released: bool,
+}
+
+impl BrowserSlotGuard {
+    fn new(guard: Arc<MemoryGuard>) -> Self {
+        Self {
+            guard,
+            released: false,
+        }
+    }
+
+    fn release(mut self, chromium_root_pid: Option<u32>) -> worker_protocol::WorkerTelemetry {
+        self.released = true;
+        self.guard.release_browser(chromium_root_pid)
+    }
+}
+
+impl Drop for BrowserSlotGuard {
+    fn drop(&mut self) {
+        if !self.released {
+            self.released = true;
+            self.guard.release_browser_slot();
+        }
+    }
+}
+
 fn send_json(tx: &mpsc::Sender<Message>, payload: &WorkerToServer) {
     if let Ok(text) = serde_json::to_string(payload) {
         let _ = tx.try_send(Message::Text(text.into()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::memory_guard::{HostSample, MemoryLimits};
+    use worker_protocol::JobPriority;
+
+    #[tokio::test]
+    async fn aborted_task_releases_browser_slot() {
+        let guard = Arc::new(MemoryGuard::new(MemoryLimits {
+            max_browser_slots: 1,
+            min_mem_available_mb: 128,
+            soft_mem_available_mb: 256,
+            max_swap_used_mb: 512,
+            max_swap_growth_30s_mb: 256,
+            chromium_recycle_rss_mb: 512,
+        }));
+        let sample = HostSample {
+            mem_total_mb: 1024,
+            mem_available_mb: 700,
+            swap_total_mb: 1024,
+            swap_used_mb: 0,
+            mem_psi_some_avg10: Some(0.0),
+            worker_rss_mb: 32,
+            chromium_rss_mb: 0,
+            chromium_running: false,
+            cpu_load_1m: Some(0.1),
+        };
+        let tel = guard
+            .try_acquire_browser(JobPriority::Scheduled, sample.clone(), Instant::now())
+            .expect("slot should be acquired");
+        assert_eq!(tel.in_flight_browser, 1);
+        assert_eq!(tel.available_browser_slots, 0);
+
+        let slot = BrowserSlotGuard::new(Arc::clone(&guard));
+        let handle = tokio::spawn(async move {
+            let _slot = slot;
+            tokio::time::sleep(Duration::from_secs(60)).await;
+        });
+        tokio::task::yield_now().await;
+        handle.abort();
+        let _ = handle.await;
+
+        assert_eq!(guard.in_flight_browser(), 0);
+        let refreshed = guard.update_sample(sample, Instant::now());
+        assert_eq!(refreshed.in_flight_browser, 0);
+        assert_eq!(refreshed.available_browser_slots, 1);
     }
 }

@@ -15,6 +15,11 @@ use crate::client::ProxyLease;
 const MAX_HEADER_BYTES: usize = 64 * 1024;
 const MAX_BRIDGE_CONNS: usize = 128;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
+const TLS_HANDSHAKE_RETRY_TIMEOUT: Duration = Duration::from_millis(3_500);
+const TLS_CLIENT_HELLO_READ_TIMEOUT: Duration = Duration::from_secs(2);
+const TLS_CLIENT_HELLO_CHUNK_TIMEOUT: Duration = Duration::from_millis(500);
+const TLS_CLIENT_HELLO_MAX_BYTES: usize = 16 * 1024;
+const TLS_HANDSHAKE_MAX_ATTEMPTS: usize = 4;
 
 #[derive(Debug, Clone)]
 pub enum UpstreamRoute {
@@ -69,6 +74,14 @@ impl LoopbackProxyBridge {
     }
 
     pub async fn start_with_verify(initial: UpstreamRoute, verify: Verify) -> Result<Self, String> {
+        Self::start_inner(initial, verify, TLS_HANDSHAKE_RETRY_TIMEOUT).await
+    }
+
+    async fn start_inner(
+        initial: UpstreamRoute,
+        verify: Verify,
+        tls_retry_timeout: Duration,
+    ) -> Result<Self, String> {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .map_err(|e| format!("bind loopback proxy bridge: {e}"))?;
@@ -117,7 +130,9 @@ impl LoopbackProxyBridge {
                         let verify_conn = verify_bg.clone();
                         tokio::spawn(async move {
                             let _permit = permit;
-                            if let Err(e) = handle_client(stream, current, verify_conn).await {
+                            if let Err(e) =
+                                handle_client(stream, current, verify_conn, tls_retry_timeout).await
+                            {
                                 log::debug!(target: "dtek.proxyhub.bridge", "tunnel ended: {e}");
                             }
                         });
@@ -207,6 +222,7 @@ async fn handle_client(
     mut client: TcpStream,
     active: Arc<ActiveRoute>,
     verify: Verify,
+    tls_retry_timeout: Duration,
 ) -> Result<(), String> {
     let _ = client.set_nodelay(true);
     let (head_bytes, leftover) =
@@ -247,6 +263,19 @@ async fn handle_client(
                     .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
                     .await
                     .map_err(|e| format!("write 200: {e}"))?;
+                if matches!(active.route, UpstreamRoute::StaticHttp(_)) {
+                    return relay_tls_with_blackhole_retry(
+                        &mut client,
+                        conn,
+                        leftover,
+                        &active,
+                        &host,
+                        port,
+                        &verify,
+                        tls_retry_timeout,
+                    )
+                    .await;
+                }
                 let (mut up_io, up_pending) = conn.into_parts();
                 if !up_pending.is_empty() {
                     client
@@ -276,6 +305,194 @@ async fn handle_client(
         )
         .await
     }
+}
+
+fn is_tls_handshake_record(buf: &[u8]) -> bool {
+    buf.len() >= 2 && buf[0] == 0x16 && buf[1] == 0x03
+}
+
+/// Reads the initial client payload after `200 Connection Established`; if it begins with a TLS
+/// Handshake record (`0x16 0x03`), buffers the full first TLS record (`ClientHello`, including
+/// multi-packet post-quantum key shares) so it can be replayed on a fresh upstream socket if the
+/// initial TCP flow is silently blackholed before `ServerHello`.
+async fn read_initial_client_hello(
+    client: &mut TcpStream,
+    mut buf: Vec<u8>,
+) -> Result<Option<Vec<u8>>, String> {
+    let mut tmp = [0u8; 4096];
+    if buf.is_empty() {
+        match tokio::time::timeout(TLS_CLIENT_HELLO_READ_TIMEOUT, client.read(&mut tmp)).await {
+            Ok(Ok(0)) => return Ok(None),
+            Ok(Ok(n)) => buf.extend_from_slice(&tmp[..n]),
+            Ok(Err(e)) => return Err(format!("read client initial bytes: {e}")),
+            Err(_) => return Ok(Some(Vec::new())),
+        }
+    }
+    if !is_tls_handshake_record(&buf) {
+        return Ok(Some(buf));
+    }
+    while buf.len() < 5 {
+        match tokio::time::timeout(TLS_CLIENT_HELLO_CHUNK_TIMEOUT, client.read(&mut tmp)).await {
+            Ok(Ok(0)) | Err(_) => break,
+            Ok(Ok(n)) => buf.extend_from_slice(&tmp[..n]),
+            Ok(Err(e)) => return Err(format!("read tls header: {e}")),
+        }
+    }
+    if buf.len() >= 5 {
+        let record_len = usize::from(u16::from_be_bytes([buf[3], buf[4]]));
+        let expected = 5usize.saturating_add(record_len);
+        if expected <= TLS_CLIENT_HELLO_MAX_BYTES {
+            while buf.len() < expected {
+                let to_read = (expected - buf.len()).min(tmp.len());
+                match tokio::time::timeout(
+                    TLS_CLIENT_HELLO_CHUNK_TIMEOUT,
+                    client.read(&mut tmp[..to_read]),
+                )
+                .await
+                {
+                    Ok(Ok(0)) | Err(_) => break,
+                    Ok(Ok(n)) => buf.extend_from_slice(&tmp[..n]),
+                    Ok(Err(e)) => return Err(format!("read tls client hello: {e}")),
+                }
+            }
+        }
+    }
+    Ok(Some(buf))
+}
+
+/// For `StaticHttp` CONNECT tunnels (HomeProxy), guards against per-flow TCP blackholing where
+/// `CONNECT` succeeds (SYN-ACK) but the TLS `ClientHello` receives zero response bytes for 30s+.
+/// When healthy (`ServerHello` in ~0.17s), adds zero extra connections or latency; when an
+/// upstream flow is silent past `tls_retry_timeout` (or closes before replying), transparently
+/// opens a fresh upstream `CONNECT` (new ephemeral port/flow) and replays `ClientHello`.
+#[allow(clippy::too_many_arguments)]
+async fn relay_tls_with_blackhole_retry(
+    client: &mut TcpStream,
+    initial_conn: Conn,
+    leftover: Vec<u8>,
+    active: &Arc<ActiveRoute>,
+    host: &str,
+    port: u16,
+    verify: &Verify,
+    tls_retry_timeout: Duration,
+) -> Result<(), String> {
+    let (initial_up, initial_pending) = initial_conn.into_parts();
+    if !initial_pending.is_empty() {
+        let mut up_io = initial_up;
+        client
+            .write_all(&initial_pending)
+            .await
+            .map_err(|e| format!("write pending: {e}"))?;
+        if !leftover.is_empty() {
+            up_io
+                .write_all(&leftover)
+                .await
+                .map_err(|e| format!("write leftover: {e}"))?;
+        }
+        let _ = tokio::io::copy_bidirectional(client, &mut up_io).await;
+        return Ok(());
+    }
+    let Some(client_hello) = read_initial_client_hello(client, leftover).await? else {
+        return Ok(());
+    };
+    if client_hello.is_empty() || !is_tls_handshake_record(&client_hello) {
+        let mut up_io = initial_up;
+        if !client_hello.is_empty() {
+            up_io
+                .write_all(&client_hello)
+                .await
+                .map_err(|e| format!("write client bytes: {e}"))?;
+        }
+        let _ = tokio::io::copy_bidirectional(client, &mut up_io).await;
+        return Ok(());
+    }
+
+    let mut current_up = Some((initial_up, Vec::new()));
+    let mut resp_buf = [0u8; 4096];
+
+    for attempt in 0..TLS_HANDSHAKE_MAX_ATTEMPTS {
+        let (mut up_io, up_pending) = match current_up.take() {
+            Some(pair) => pair,
+            None => {
+                log::debug!(
+                    target: "dtek.proxyhub.bridge",
+                    "CONNECT {host}:{port}: TLS ClientHello silent/closed before ServerHello; retrying fresh upstream tunnel ({}/{TLS_HANDSHAKE_MAX_ATTEMPTS})",
+                    attempt + 1
+                );
+                match open_tunnel(active, host, port, verify).await {
+                    Ok(conn) => conn.into_parts(),
+                    Err(e) => {
+                        log::debug!(
+                            target: "dtek.proxyhub.bridge",
+                            "CONNECT {host}:{port}: retry tunnel open failed ({}/{TLS_HANDSHAKE_MAX_ATTEMPTS}): {e}",
+                            attempt + 1
+                        );
+                        continue;
+                    }
+                }
+            }
+        };
+
+        if let Err(e) = up_io.write_all(&client_hello).await {
+            log::debug!(
+                target: "dtek.proxyhub.bridge",
+                "CONNECT {host}:{port}: ClientHello write failed ({}/{TLS_HANDSHAKE_MAX_ATTEMPTS}): {e}",
+                attempt + 1
+            );
+            continue;
+        }
+        let _ = up_io.flush().await;
+
+        if !up_pending.is_empty() {
+            client
+                .write_all(&up_pending)
+                .await
+                .map_err(|e| format!("write upstream pending: {e}"))?;
+            let _ = tokio::io::copy_bidirectional(client, &mut up_io).await;
+            return Ok(());
+        }
+
+        match tokio::time::timeout(tls_retry_timeout, up_io.read(&mut resp_buf)).await {
+            Ok(Ok(n)) if n > 0 => {
+                client
+                    .write_all(&resp_buf[..n])
+                    .await
+                    .map_err(|e| format!("write ServerHello: {e}"))?;
+                let _ = tokio::io::copy_bidirectional(client, &mut up_io).await;
+                return Ok(());
+            }
+            Ok(Ok(_)) => {
+                log::debug!(
+                    target: "dtek.proxyhub.bridge",
+                    "CONNECT {host}:{port}: upstream closed before ServerHello ({}/{TLS_HANDSHAKE_MAX_ATTEMPTS})",
+                    attempt + 1
+                );
+            }
+            Ok(Err(e)) => {
+                log::debug!(
+                    target: "dtek.proxyhub.bridge",
+                    "CONNECT {host}:{port}: upstream read error before ServerHello ({}/{TLS_HANDSHAKE_MAX_ATTEMPTS}): {e}",
+                    attempt + 1
+                );
+            }
+            Err(_) => {
+                log::debug!(
+                    target: "dtek.proxyhub.bridge",
+                    "CONNECT {host}:{port}: upstream silent {}ms after TLS ClientHello ({}/{TLS_HANDSHAKE_MAX_ATTEMPTS})",
+                    tls_retry_timeout.as_millis(),
+                    attempt + 1
+                );
+            }
+        }
+    }
+
+    log::warn!(
+        target: "dtek.proxyhub.bridge",
+        "CONNECT {host}:{port}: upstream failed to answer TLS ClientHello after {TLS_HANDSHAKE_MAX_ATTEMPTS} attempts"
+    );
+    Err(format!(
+        "upstream TLS handshake silent after {TLS_HANDSHAKE_MAX_ATTEMPTS} attempts"
+    ))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -671,4 +888,168 @@ fn parse_http_uri(target: &str) -> Option<(String, u16, String)> {
     };
     let (host, port) = parse_host_port(authority, default_port)?;
     Some((host, port, path.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// Fake upstream HTTP CONNECT proxy: on the first `blackhole_count` connections, accepts
+    /// `CONNECT` with `200 Connection Established`, reads the TLS `ClientHello`, and hangs
+    /// silently (simulating an upstream TCP blackhole). On subsequent connections, replies with
+    /// a mock TLS `ServerHello` payload.
+    async fn start_flaky_connect_proxy(
+        blackhole_count: usize,
+    ) -> (u16, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let attempts_bg = Arc::clone(&attempts);
+        let handle = tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let idx = attempts_bg.fetch_add(1, Ordering::SeqCst);
+                tokio::spawn(async move {
+                    let Ok((head, _)) = read_http_head(&mut stream).await else {
+                        return;
+                    };
+                    if !String::from_utf8_lossy(&head).starts_with("CONNECT ") {
+                        return;
+                    }
+                    let _ = stream
+                        .write_all(b"HTTP/1.0 200 Connection established\r\n\r\n")
+                        .await;
+                    let mut buf = [0u8; 4096];
+                    let Ok(n) = stream.read(&mut buf).await else {
+                        return;
+                    };
+                    if n == 0 {
+                        return;
+                    }
+                    if idx < blackhole_count {
+                        // Silently blackhole ClientHello until peer closes.
+                        tokio::time::sleep(Duration::from_secs(30)).await;
+                        return;
+                    }
+                    // Echo a mock TLS ServerHello record carrying the ClientHello length.
+                    let mut reply = vec![0x16, 0x03, 0x03, 0x00, 0x04];
+                    reply.extend_from_slice(&(n as u32).to_be_bytes());
+                    let _ = stream.write_all(&reply).await;
+                    let _ = stream.shutdown().await;
+                });
+            }
+        });
+        (port, attempts, handle)
+    }
+
+    fn mock_client_hello(payload_len: usize) -> Vec<u8> {
+        let mut rec = vec![0x16, 0x03, 0x01];
+        rec.extend_from_slice(&(payload_len as u16).to_be_bytes());
+        rec.resize(5 + payload_len, 0x42);
+        rec
+    }
+
+    #[tokio::test]
+    async fn static_http_connect_retries_blackholed_tls_client_hello() {
+        let (up_port, attempts, server_task) = start_flaky_connect_proxy(2).await;
+        let cfg = ProxyConfig {
+            host: "127.0.0.1".into(),
+            port: i64::from(up_port),
+            proxy_type: "http".into(),
+            username: String::new(),
+            password: String::new(),
+            connect_timeout: 5.0,
+            read_timeout: 5.0,
+            write_timeout: 5.0,
+            enabled: true,
+            healthcheck_url: String::new(),
+        };
+        let bridge = LoopbackProxyBridge::start_inner(
+            UpstreamRoute::StaticHttp(cfg),
+            Verify::Default,
+            Duration::from_millis(120),
+        )
+        .await
+        .unwrap();
+
+        let mut client = TcpStream::connect(("127.0.0.1", bridge.port()))
+            .await
+            .unwrap();
+        client
+            .write_all(b"CONNECT www.dtek-kem.com.ua:443 HTTP/1.1\r\nHost: www.dtek-kem.com.ua:443\r\n\r\n")
+            .await
+            .unwrap();
+        let (resp_head, _) = read_http_head(&mut client).await.unwrap();
+        assert!(String::from_utf8_lossy(&resp_head).contains("200 Connection Established"));
+
+        // Send a multi-packet-sized ClientHello (1600B) in two writes to exercise record assembly.
+        let hello = mock_client_hello(1600);
+        client.write_all(&hello[..500]).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        client.write_all(&hello[500..]).await.unwrap();
+
+        let mut reply = Vec::new();
+        tokio::time::timeout(Duration::from_secs(3), client.read_to_end(&mut reply))
+            .await
+            .expect("should recover via retry within 3s")
+            .unwrap();
+        assert_eq!(&reply[..5], &[0x16, 0x03, 0x03, 0x00, 0x04]);
+        let echoed_len = u32::from_be_bytes([reply[5], reply[6], reply[7], reply[8]]) as usize;
+        assert_eq!(echoed_len, hello.len());
+        assert_eq!(attempts.load(Ordering::SeqCst), 3);
+
+        bridge.shutdown();
+        server_task.abort();
+    }
+
+    #[tokio::test]
+    async fn static_http_connect_healthy_uses_single_upstream_attempt() {
+        let (up_port, attempts, server_task) = start_flaky_connect_proxy(0).await;
+        let cfg = ProxyConfig {
+            host: "127.0.0.1".into(),
+            port: i64::from(up_port),
+            proxy_type: "http".into(),
+            username: String::new(),
+            password: String::new(),
+            connect_timeout: 5.0,
+            read_timeout: 5.0,
+            write_timeout: 5.0,
+            enabled: true,
+            healthcheck_url: String::new(),
+        };
+        let bridge = LoopbackProxyBridge::start_inner(
+            UpstreamRoute::StaticHttp(cfg),
+            Verify::Default,
+            Duration::from_millis(500),
+        )
+        .await
+        .unwrap();
+
+        let mut client = TcpStream::connect(("127.0.0.1", bridge.port()))
+            .await
+            .unwrap();
+        client
+            .write_all(b"CONNECT www.dtek-kem.com.ua:443 HTTP/1.1\r\nHost: www.dtek-kem.com.ua:443\r\n\r\n")
+            .await
+            .unwrap();
+        let (resp_head, _) = read_http_head(&mut client).await.unwrap();
+        assert!(String::from_utf8_lossy(&resp_head).contains("200 Connection Established"));
+
+        let hello = mock_client_hello(512);
+        client.write_all(&hello).await.unwrap();
+
+        let mut reply = Vec::new();
+        tokio::time::timeout(Duration::from_secs(2), client.read_to_end(&mut reply))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(&reply[..5], &[0x16, 0x03, 0x03, 0x00, 0x04]);
+        assert_eq!(attempts.load(Ordering::SeqCst), 1);
+
+        bridge.shutdown();
+        server_task.abort();
+    }
 }

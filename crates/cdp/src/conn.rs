@@ -202,8 +202,8 @@ impl Connection {
         let trimmed = text.trim_start();
         if trimmed.starts_with("{\"method\":\"Network.")
             || (trimmed.starts_with("{\"sessionId\":")
-                && trimmed.contains("\"method\":\"Network.")
-                && !trimmed.starts_with("{\"id\":"))
+                && !trimmed.contains("\"id\":")
+                && trimmed.contains("\"method\":\"Network."))
         {
             return;
         }

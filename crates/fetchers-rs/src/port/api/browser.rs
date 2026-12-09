@@ -228,6 +228,7 @@ pub struct BrowserPool {
     block_third_party_urls: bool,
     max_old_space_mb: Option<u32>,
     bridge: std::sync::RwLock<Option<LoopbackProxyBridge>>,
+    bridge_mode_lock: Arc<tokio::sync::RwLock<()>>,
     proxy_hub: std::sync::RwLock<Option<Arc<ProxyHubClient>>>,
 }
 
@@ -266,8 +267,13 @@ impl BrowserPool {
             block_third_party_urls,
             max_old_space_mb,
             bridge: std::sync::RwLock::new(None),
+            bridge_mode_lock: Arc::new(tokio::sync::RwLock::new(())),
             proxy_hub: std::sync::RwLock::new(None),
         }
+    }
+
+    pub(crate) fn bridge_mode_lock(&self) -> &Arc<tokio::sync::RwLock<()>> {
+        &self.bridge_mode_lock
     }
 
     /// Attaches (or clears) a per-pool `ProxyHubClient` (falls back to process-wide ProxyHub).
@@ -2169,110 +2175,123 @@ impl BrowserFetcher {
             ));
         }
         let bridge = self.browsers.bridge();
-        let candidates: Vec<(String, String)> = if let Some(b) = bridge.as_ref() {
-            b.set_route(UpstreamRoute::StaticHttp(config.clone()));
-            vec![("http".to_string(), b.proxy_url())]
-        } else {
-            config.playwright_candidates()
-        };
-        let rounds = self.settings.get().browser_retries.clamp(1, 2);
-        let mut proxy_error = candidates
-            .is_empty()
-            .then(|| fetch_error("Chromium не підтримує авторизацію налаштованого SOCKS-проксі"));
-        let total = rounds * (candidates.len() as i64).max(1);
-        let mut step = 0;
-        for round in 0..rounds {
-            for (proto, server) in &candidates {
-                step += 1;
-                let mut options = if let Some(b) = bridge.as_ref() {
+        let proxy_error = {
+            let _bridge_read = if bridge.is_some() {
+                Some(self.browsers.bridge_mode_lock().read().await)
+            } else {
+                None
+            };
+            let candidates: Vec<(String, String)> = if let Some(b) = bridge.as_ref() {
+                if !matches!(b.current_route(), UpstreamRoute::StaticHttp(_)) {
                     b.set_route(UpstreamRoute::StaticHttp(config.clone()));
-                    vec![("server".into(), b.proxy_url())]
-                } else {
-                    config.playwright_proxy(proto)?
-                };
-                if mandatory.is_some() || bridge.is_some() {
-                    options.push(("bypass".into(), NO_IMPLICIT_PROXY_BYPASS.into()));
-                } else {
+                }
+                vec![("http".to_string(), b.proxy_url())]
+            } else {
+                config.playwright_candidates()
+            };
+            let rounds = self.settings.get().browser_retries.clamp(1, 2);
+            let mut proxy_error = candidates
+                .is_empty()
+                .then(|| fetch_error("Chromium не підтримує авторизацію налаштованого SOCKS-проксі"));
+            let total = rounds * (candidates.len() as i64).max(1);
+            let mut step = 0;
+            for round in 0..rounds {
+                for (proto, server) in &candidates {
+                    step += 1;
+                    let mut options = if let Some(b) = bridge.as_ref() {
+                        if !matches!(b.current_route(), UpstreamRoute::StaticHttp(_)) {
+                            b.set_route(UpstreamRoute::StaticHttp(config.clone()));
+                        }
+                        vec![("server".into(), b.proxy_url())]
+                    } else {
+                        config.playwright_proxy(proto)?
+                    };
+                    if mandatory.is_some() || bridge.is_some() {
+                        options.push(("bypass".into(), NO_IMPLICIT_PROXY_BYPASS.into()));
+                    } else {
+                        self.close_context(s).await;
+                    }
+                    s.desired_proxy = Some(server.clone());
+                    s.desired_proxy_options = Some(options);
+                    let mut started = self.now();
+                    let outcome = async {
+                        let _slot = self.browsers.navigation().await;
+                        started = self.now();
+                        let page = self.ensure_page(s, round == 0).await?;
+                        self.load(&page, url, nav_timeout * 1000.0, limit, load_content)
+                            .await
+                    }
+                    .await;
+                    match outcome {
+                        Ok(Some(result)) => {
+                            let reason = match &primary_error {
+                                Some(p) => format!(
+                                    "Успішно завантажено через проксі браузера після відмови основного каналу ({p})"
+                                ),
+                                None => "Сторінку успішно завантажено через проксі браузера".into(),
+                            };
+                            self.record(
+                                url,
+                                Entry {
+                                    channel: "proxy",
+                                    proxy: Some((proto.clone(), server.clone())),
+                                    attempt: format!("{step}/{total}"),
+                                    status: "ok",
+                                    duration_ms: self.since(started),
+                                    reason,
+                                    error: None,
+                                },
+                            );
+                            return Ok(result);
+                        }
+                        Ok(None) => {
+                            proxy_error = Some(parse_error(
+                                "Заглушка замість даних графіка через проксі",
+                            ))
+                        }
+                        Err(e) => {
+                            let e = redacted(&config, e);
+                            (self.env.log)(
+                                "WARNING",
+                                format!(
+                                    "Опитування через проксі браузера ({proto} -> {server}, спроба {}/{rounds}) не вдалося: {e}",
+                                    round + 1
+                                ),
+                            );
+                            proxy_error = Some(e);
+                        }
+                    }
+                    // Since a6a3ed4 the original adds the reason of the switch to every attempt.
+                    let reason = if step < total {
+                        format!(
+                            "Спроба через проксі браузера ({proto}) не вдалася — перехід до наступного варіанта{transition}"
+                        )
+                    } else {
+                        format!("Усі спроби через проксі браузера вичерпано{transition}")
+                    };
+                    self.record(
+                        url,
+                        Entry {
+                            channel: "proxy",
+                            proxy: Some((proto.clone(), server.clone())),
+                            attempt: format!("{step}/{total}"),
+                            status: if step < total { "retry" } else { "error" },
+                            duration_ms: self.since(started),
+                            reason,
+                            error: proxy_error.as_ref(),
+                        },
+                    );
                     self.close_context(s).await;
-                }
-                s.desired_proxy = Some(server.clone());
-                s.desired_proxy_options = Some(options);
-                let mut started = self.now();
-                let outcome = async {
-                    let _slot = self.browsers.navigation().await;
-                    started = self.now();
-                    let page = self.ensure_page(s, round == 0).await?;
-                    self.load(&page, url, nav_timeout * 1000.0, limit, load_content)
-                        .await
-                }
-                .await;
-                match outcome {
-                    Ok(Some(result)) => {
-                        let reason = match &primary_error {
-                            Some(p) => format!(
-                                "Успішно завантажено через проксі браузера після відмови основного каналу ({p})"
-                            ),
-                            None => "Сторінку успішно завантажено через проксі браузера".into(),
-                        };
-                        self.record(
-                            url,
-                            Entry {
-                                channel: "proxy",
-                                proxy: Some((proto.clone(), server.clone())),
-                                attempt: format!("{step}/{total}"),
-                                status: "ok",
-                                duration_ms: self.since(started),
-                                reason,
-                                error: None,
-                            },
-                        );
-                        return Ok(result);
-                    }
-                    Ok(None) => {
-                        proxy_error =
-                            Some(parse_error("Заглушка замість даних графіка через проксі"))
-                    }
-                    Err(e) => {
-                        let e = redacted(&config, e);
-                        (self.env.log)(
-                            "WARNING",
-                            format!(
-                                "Опитування через проксі браузера ({proto} -> {server}, спроба {}/{rounds}) не вдалося: {e}",
-                                round + 1
-                            ),
-                        );
-                        proxy_error = Some(e);
+                    if candidates.len() > 1 && candidates.last().is_some_and(|c| &c.1 != server) {
+                        (self.env.sleep)(PROXY_RETRY_DELAY.min(1.0)).await;
                     }
                 }
-                // Since a6a3ed4 the original adds the reason of the switch to every attempt.
-                let reason = if step < total {
-                    format!(
-                        "Спроба через проксі браузера ({proto}) не вдалася — перехід до наступного варіанта{transition}"
-                    )
-                } else {
-                    format!("Усі спроби через проксі браузера вичерпано{transition}")
-                };
-                self.record(
-                    url,
-                    Entry {
-                        channel: "proxy",
-                        proxy: Some((proto.clone(), server.clone())),
-                        attempt: format!("{step}/{total}"),
-                        status: if step < total { "retry" } else { "error" },
-                        duration_ms: self.since(started),
-                        reason,
-                        error: proxy_error.as_ref(),
-                    },
-                );
-                self.close_context(s).await;
-                if candidates.len() > 1 && candidates.last().is_some_and(|c| &c.1 != server) {
-                    (self.env.sleep)(PROXY_RETRY_DELAY.min(1.0)).await;
+                if round + 1 < rounds {
+                    (self.env.sleep)(PROXY_RETRY_DELAY * (round + 1) as f64).await;
                 }
             }
-            if round + 1 < rounds {
-                (self.env.sleep)(PROXY_RETRY_DELAY * (round + 1) as f64).await;
-            }
-        }
+            proxy_error
+        };
         if proxy_error.is_some() {
             if let Some(hub) = active_hub.as_ref() {
                 if let Some(result) = self
@@ -2323,6 +2342,30 @@ impl BrowserFetcher {
             .map(|u| u.host)
             .unwrap_or_else(|_| scope.clone());
         let bridge = self.browsers.bridge();
+        let _bridge_write = if bridge.is_some() {
+            Some(self.browsers.bridge_mode_lock().write().await)
+        } else {
+            None
+        };
+        struct BridgeRouteRestoreGuard {
+            bridge: Option<LoopbackProxyBridge>,
+            primary: ProxyConfig,
+            armed: bool,
+        }
+        impl Drop for BridgeRouteRestoreGuard {
+            fn drop(&mut self) {
+                if self.armed
+                    && let Some(ref b) = self.bridge
+                {
+                    b.set_route(UpstreamRoute::StaticHttp(self.primary.clone()));
+                }
+            }
+        }
+        let mut restore_guard = BridgeRouteRestoreGuard {
+            bridge: bridge.clone(),
+            primary: primary_config.clone(),
+            armed: bridge.is_some(),
+        };
         let mut excluded: Vec<i64> = Vec::new();
         for idx in 0..max_attempts {
             let attempt = format!("ProxyHub #{}/{max_attempts}", idx + 1);
@@ -2405,8 +2448,8 @@ impl BrowserFetcher {
                             error: None,
                         },
                     );
-                    if !keep_bridge_route_on_success && let Some(b) = bridge.as_ref() {
-                        b.set_route(UpstreamRoute::StaticHttp(primary_config.clone()));
+                    if keep_bridge_route_on_success {
+                        restore_guard.armed = false;
                     }
                     return Ok(Some(result));
                 }
@@ -2467,9 +2510,7 @@ impl BrowserFetcher {
                 }
             }
         }
-        if let Some(b) = bridge.as_ref() {
-            b.set_route(UpstreamRoute::StaticHttp(primary_config.clone()));
-        }
+        drop(restore_guard);
         Ok(None)
     }
 

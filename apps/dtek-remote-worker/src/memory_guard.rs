@@ -346,6 +346,13 @@ impl MemoryGuard {
         Self::build_telemetry_locked(&s, now)
     }
 
+    /// Decrements `in_flight_browser` without sampling `/proc` (used by RAII drop guards on
+    /// task abort/cancel/panic so a WebSocket disconnect can never permanently leak a slot).
+    pub fn release_browser_slot(&self) {
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        s.in_flight_browser = s.in_flight_browser.saturating_sub(1);
+    }
+
     /// Returns true if Chromium RSS exceeds the recycle watermark and no job is currently running.
     pub fn should_recycle_chromium(&self) -> bool {
         let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
