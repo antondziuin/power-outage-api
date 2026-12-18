@@ -196,5 +196,71 @@
     "enabled": true,
     "poll_interval": 300,
     "fetcher": "http"
+  },
+  {
+    "id": "eos-vinnytsia",
+    "name": "Вінницька область",
+    "provider": "Вінницяобленерго",
+    "region": "vinnytsia",
+    "url": "https://raw.githubusercontent.com/oldevnet/eos_ua/main/data/Vinnytsiaoblenerho.json",
+    "adapter": "oe_outage",
+    "enabled": true,
+    "poll_interval": 300,
+    "fetcher": "http"
+  },
+  {
+    "id": "eos-volyn",
+    "name": "Волинська область",
+    "provider": "Волиньобленерго",
+    "region": "volyn",
+    "url": "https://raw.githubusercontent.com/oldevnet/eos_ua/main/data/Volynoblenerho.json",
+    "adapter": "oe_outage",
+    "enabled": true,
+    "poll_interval": 300,
+    "fetcher": "http"
+  },
+  {
+    "id": "eos-kirovohrad",
+    "name": "Кіровоградська область",
+    "provider": "Кіровоградобленерго",
+    "region": "kirovohrad",
+    "url": "https://raw.githubusercontent.com/oldevnet/eos_ua/main/data/Kirovohradoblenerho.json",
+    "adapter": "oe_outage",
+    "enabled": true,
+    "poll_interval": 300,
+    "fetcher": "http"
+  },
+  {
+    "id": "eos-mykolaiv",
+    "name": "Миколаївська область (eos_ua)",
+    "provider": "Миколаївобленерго",
+    "region": "mykolaiv_eos",
+    "url": "https://raw.githubusercontent.com/oldevnet/eos_ua/main/data/Mykolaivoblenerho.json",
+    "adapter": "oe_outage",
+    "enabled": true,
+    "poll_interval": 300,
+    "fetcher": "http"
+  },
+  {
+    "id": "eos-sumy",
+    "name": "Сумська область",
+    "provider": "Сумиобленерго",
+    "region": "sumy",
+    "url": "https://raw.githubusercontent.com/oldevnet/eos_ua/main/data/Sumyoblenerho.json",
+    "adapter": "oe_outage",
+    "enabled": true,
+    "poll_interval": 300,
+    "fetcher": "http"
+  },
+  {
+    "id": "eos-chernivtsi",
+    "name": "Чернівецька область",
+    "provider": "Чернівціобленерго",
+    "region": "chernivtsi",
+    "url": "https://raw.githubusercontent.com/oldevnet/eos_ua/main/data/Chernivtsioblenerho.json",
+    "adapter": "oe_outage",
+    "enabled": true,
+    "poll_interval": 300,
+    "fetcher": "http"
   }
 ]

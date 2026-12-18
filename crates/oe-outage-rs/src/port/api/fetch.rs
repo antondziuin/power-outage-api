@@ -1,7 +1,7 @@
 //! `OeOutageFetcher`: the OE_OUTAGE_DATA JSON over httpx, two attempts within one time budget.
 
-use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use config_rs::port::api::Settings;
 use fetchers_rs::port::api::{
@@ -182,6 +182,11 @@ impl OeOutageFetcher {
             .into_iter()
             .find(|s| s.url == url)
             .map_or_else(|| "oe-outage".to_string(), |s| s.id);
+        let feed = if source_id.starts_with("eos-") {
+            "eos_ua"
+        } else {
+            "OE_OUTAGE_DATA"
+        };
         let agent = self.settings.get().user_agent.clone();
         let agent = if agent.is_empty() {
             DEFAULT_USER_AGENT
@@ -223,15 +228,15 @@ impl OeOutageFetcher {
             proxy_protocol,
             proxy_server,
             reason: Some(match outcome {
-                Ok(_) => "JSON графіка OE_OUTAGE_DATA отримано".into(),
-                Err(_) => "Не вдалося отримати JSON графіка OE_OUTAGE_DATA".into(),
+                Ok(_) => format!("JSON графіка {feed} отримано"),
+                Err(_) => format!("Не вдалося отримати JSON графіка {feed}"),
             }),
             error: outcome.as_ref().err().map(ProxyError::to_request_error),
             ..ProviderRequest::default()
         });
         outcome.map(FetchResult::new).map_err(|error| {
             fetch_error(format!(
-                "OE_OUTAGE_DATA: не вдалося завантажити графік ({})",
+                "{feed}: не вдалося завантажити графік ({})",
                 error.message
             ))
         })
@@ -276,7 +281,9 @@ impl OeOutageFetcher {
         if let Some(ref c) = cached {
             req_headers.push(("If-None-Match".into(), c.etag.clone()));
         }
-        let client = self.env.client(transport, Some(&req_headers), timeouts, false);
+        let client = self
+            .env
+            .client(transport, Some(&req_headers), timeouts, false);
         for n in 0..2 {
             attempt.store(n, Ordering::SeqCst);
             match Self::once(&client, url, cached.as_ref()).await {

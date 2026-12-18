@@ -1,5 +1,5 @@
 //! The typed Rust API of the port of `app/oe_outage.py` (GLOSSARY: OE_OUTAGE_DATA): the open
-//! JSON schedules of twelve oblenergos. [`parse_payload`] validates a publication and builds the
+//! JSON schedules from OE_OUTAGE_DATA and eos_ua. [`parse_payload`] validates a publication and builds the
 //! scraper's [`Snapshot`], [`OeOutageAdapter`] is the poller's adapter (revision guard in
 //! [`validate_snapshot`]) and [`OeOutageFetcher`] downloads the JSON. Datetimes are
 //! `py_datetime::Aware` values (local time and UTC offset), as the original's aware `datetime`s.
@@ -20,6 +20,21 @@ pub use fetchers_rs::port::api::{FetchEnv, FetchResult, Fetcher};
 pub use scraper_rs::port::api::{Snapshot, source_tz};
 
 pub const PROJECT_URL: &str = "https://github.com/yaroslav2901/OE_OUTAGE_DATA";
+const EOS_URL: &str = "https://github.com/oldevnet/eos_ua";
+
+fn eos_region(expected: Option<&str>) -> bool {
+    sources_rs::port::api::EOS_REGIONS
+        .iter()
+        .any(|&(id, ..)| Some(id) == expected)
+}
+
+fn feed_error(mut error: PyError, eos: bool) -> PyError {
+    if eos {
+        error.message = error.message.replacen("OE_OUTAGE_DATA:", "eos_ua:", 1);
+    }
+    error
+}
+
 pub const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 /// `MAX_PUBLICATION_AGE` (48 hours) and `FUTURE_TOLERANCE` (5 minutes), in microseconds.
 pub const MAX_PUBLICATION_AGE_US: i64 = 48 * 3_600_000_000;
@@ -244,6 +259,7 @@ pub fn parse_payload_at(
     expected_region: Option<&str>,
 ) -> Result<Snapshot, PyError> {
     parse_loaded(loads(text), now, expected_region)
+        .map_err(|error| feed_error(error, eos_region(expected_region)))
 }
 
 /// The rest of `parse_payload` after `json.loads`, given what it returned or raised.
@@ -317,8 +333,10 @@ pub fn parse_loaded(
     if instant(&provider_updated) - now_at > FUTURE_TOLERANCE_US
         && text(Some(update)).is_some_and(|raw| !raw.contains('T') && !raw.contains('t'))
         && let Some(published_kyiv) = kyiv().astimezone(published)
-        && published_kyiv.local.0.div_euclid(DAY_US)
-            == provider_updated.local.0.div_euclid(DAY_US)
+        && published_kyiv.local.0.div_euclid(DAY_US) == provider_updated.local.0.div_euclid(DAY_US)
+        // Never move a provider update back into a different schedule date
+        // when it is already the final representable day.
+        && provider_updated.local.checked_add(DAY_US).is_some()
         && let Some(prev_local) = provider_updated.local.checked_add(-DAY_US)
     {
         let prev_day = kyiv().localize(prev_local);
@@ -348,10 +366,20 @@ pub fn parse_loaded(
             PyValue::Dict(q) if !q.is_empty() => q,
             _ => return Err(oe("порожній або некоректний перелік черг")),
         };
+        // Chernivtsi publishes whole queues "1".."12". Keep their numbers:
+        // inventing subgroups would change which schedule subscribers select.
+        let mut normalized = IndexMap::new();
         for (group, hours) in queues_map {
-            if !is_group(group) {
+            let key = if expected_region == Some("chernivtsi") {
+                match group.parse::<u8>() {
+                    Ok(n @ 1..=12) if group == &n.to_string() => format!("GPV{n}"),
+                    _ => return Err(oe("некоректна черга")),
+                }
+            } else if is_group(group) {
+                group.clone()
+            } else {
                 return Err(oe("некоректна черга"));
-            }
+            };
             let full = match hours {
                 PyValue::Dict(h) => {
                     hour_keys(h) && h.values().all(|s| text(Some(s)).is_some_and(is_status))
@@ -361,14 +389,15 @@ pub fn parse_loaded(
             if !full {
                 return Err(oe("очікується повний день із 24 відомих станів"));
             }
+            normalized.insert(key, hours.clone());
         }
         let tomorrow = Naive(today * DAY_US)
             .checked_add(DAY_US)
             .ok_or_else(overflow)?;
         let date = day.local.0.div_euclid(DAY_US);
         if date == today || date == tomorrow.0.div_euclid(DAY_US) {
-            accepted.insert(unix_seconds(&day).to_string(), queues.clone());
-            groups.extend(queues_map.keys().cloned());
+            groups.extend(normalized.keys().cloned());
+            accepted.insert(unix_seconds(&day).to_string(), PyValue::Dict(normalized));
         }
     }
     if accepted.is_empty() {
@@ -423,10 +452,15 @@ pub fn parse_loaded(
             )
         })
         .collect();
+    let (name, url) = if eos_region(expected_region) {
+        ("eos_ua", EOS_URL)
+    } else {
+        ("OE_OUTAGE_DATA", PROJECT_URL)
+    };
     let source = dict(vec![
         ("kind", str_value("primary")),
-        ("name", str_value("OE_OUTAGE_DATA")),
-        ("url", str_value(PROJECT_URL)),
+        ("name", str_value(name)),
+        ("url", str_value(url)),
         ("updated_at", str_value(provider_updated.iso())),
         ("last_updated", str_value(published.iso())),
     ]);
@@ -476,7 +510,7 @@ pub fn validate_snapshot(snapshot: &Snapshot, previous: Option<&PyValue>) -> Res
         py_ops::or_dict(preset, "get")?.get("schedule_source"),
         "get",
     )?;
-    if !py_ops::is_str(origin.get("name"), "OE_OUTAGE_DATA") {
+    if !matches!(text(origin.get("name")), Some("OE_OUTAGE_DATA" | "eos_ua")) {
         return Ok(());
     }
     let stored = py_ops::get(previous, "source_update")?;
@@ -526,6 +560,12 @@ pub fn expected_region(source_url: &str) -> Result<Option<String>, PyError> {
     let split = py_net::urlsplit::urlsplit(source_url)
         .map_err(|e| PyError::new("ValueError", e.message))?;
     let file = split.path.rsplit('/').next().unwrap_or_default();
+    if let Some((id, ..)) = sources_rs::port::api::EOS_REGIONS
+        .iter()
+        .find(|(_, _, _, stem)| file.strip_suffix(".json") == Some(*stem))
+    {
+        return Ok(Some((*id).to_string()));
+    }
     Ok(REGION_IDS_BY_FILE
         .iter()
         .find(|(f, _)| *f == file)
@@ -583,6 +623,7 @@ impl OeOutageAdapter {
         previous: Option<&PyValue>,
     ) -> Result<(), PyError> {
         validate_snapshot(snapshot, previous)
+            .map_err(|error| feed_error(error, eos_region(self.expected_region.as_deref())))
     }
 }
 

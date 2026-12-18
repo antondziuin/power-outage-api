@@ -9,7 +9,8 @@ Standalone **Rust** HTTP, WebSocket, and MCP API server for Ukrainian power outa
 This repository is a unified Cargo workspace containing two binaries and their supporting library crates:
 
 - **`apps/dtek-data-api`** — Pure-Rust HTTP/MCP/WebSocket API server (`core` mode by default):
-  - **Multi-provider outage polling**: DTEK (Kyiv, Kyiv Oblast, Dnipro, Odesa, Donetsk), Mykolaivoblenergo, OE Outage Data feeds (12 regional oblenergos), plus optional Kyiv Digital (KD) and YASNO push/API integrations.
+  - **Multi-provider outage polling**: DTEK (Kyiv, Kyiv Oblast, Dnipro, Odesa, Donetsk), Mykolaivoblenergo, OE Outage Data (12 regional operators) and [eos_ua](https://github.com/oldevnet/eos_ua) (6 schedule feeds), plus optional Kyiv Digital (KD) and YASNO push/API integrations.
+    Use `?source=eos-vinnytsia` or another eos- ID from the [catalog](sources.example.json) for regional schedules. Chernivtsi uses GPV1–GPV12. The eos-mykolaiv feed is independent of the native mykolaiv source.
   - **Address & schedule engine**: street/building catalog, regional address lookups, live outage state, manual group overrides, and fallback schedules.
   - **Public, Client, Bot & Integration APIs**: REST endpoints with OpenAPI/Swagger UI & ReDoc, Telegram WebApp client auth, service integration feeds, and optional MQTT push notifications.
   - **Read-only MCP server**: Streamable HTTP Model Context Protocol (`/mcp`) on a dedicated host (`POWER_MCP_HOST`) with revocable SHA-256 hashed bearer tokens.

@@ -66,14 +66,14 @@ fn adapters_build_real_fetchers_in_one_browser_pool() {
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
     runtime.block_on(async {
         let service = service(&path);
-        assert_eq!(service.pollers.len(), 18);
+        assert_eq!(service.pollers.len(), 24);
         let names: Vec<String> = service
             .pollers
             .values()
             .map(|p| p.fetcher().name())
             .collect();
         assert_eq!(names.iter().filter(|n| *n == "browser->http").count(), 5);
-        assert_eq!(names.iter().filter(|n| *n == "http").count(), 13);
+        assert_eq!(names.iter().filter(|n| *n == "http").count(), 19);
         let fallbacks: Vec<&String> = service
             .pollers
             .iter()
@@ -229,7 +229,7 @@ fn update_proxy_and_the_lifecycle_run_on_a_multi_thread_runtime() {
         for poller in service.pollers.values() {
             hosts(&**poller.fetcher(), &mut seen);
         }
-        assert_eq!(seen.len(), 5 * 2 + 13);
+        assert_eq!(seen.len(), 5 * 2 + 19);
         assert!(seen.iter().all(|h| h == "10.2.0.1"), "{seen:?}");
         for (client, with_fetcher) in [(dtek, true), (regional, false)] {
             let [own, fetcher] = client.settings();

@@ -231,11 +231,24 @@ const OE_REGIONS: [(&str, &str, &str, &str); 12] = [
     ("zhytomyr", "Житомирська область", "Житомиробленерго", "Zhytomyroblenergo"),
 ];
 
+/// Schedule-only eos_ua feeds. Mykolaiv keeps its native address provider.
+#[rustfmt::skip]
+pub const EOS_REGIONS: [(&str, &str, &str, &str); 6] = [
+    ("vinnytsia", "Вінницька область", "Вінницяобленерго", "Vinnytsiaoblenerho"),
+    ("volyn", "Волинська область", "Волиньобленерго", "Volynoblenerho"),
+    ("kirovohrad", "Кіровоградська область", "Кіровоградобленерго", "Kirovohradoblenerho"),
+    ("mykolaiv", "Миколаївська область (eos_ua)", "Миколаївобленерго", "Mykolaivoblenerho"),
+    ("sumy", "Сумська область", "Сумиобленерго", "Sumyoblenerho"),
+    ("chernivtsi", "Чернівецька область", "Чернівціобленерго", "Chernivtsioblenerho"),
+];
+
+const EOS_DATA: &str = "https://raw.githubusercontent.com/oldevnet/eos_ua/main/data";
+
 /// Where the `oe-*` sources' data files are.
 const OE_DATA: &str = "https://raw.githubusercontent.com/yaroslav2901/OE_OUTAGE_DATA/main/data";
 
 /// `BUILTIN_SOURCES` (`sources.py:64`): DTEK, Mykolaiv (`fetcher="http"`) and the
-/// OE_OUTAGE_DATA regions (`poll_interval=300`, `fetcher="http"`).
+/// OE_OUTAGE_DATA and eos_ua regions (`poll_interval=300`, `fetcher="http"`).
 pub fn builtin_sources() -> Vec<Source> {
     let pages = PAGES
         .iter()
@@ -243,6 +256,21 @@ pub fn builtin_sources() -> Vec<Source> {
     let oe = OE_REGIONS.iter().map(|&(region, name, provider, file)| {
         let (id, url) = (format!("oe-{region}"), format!("{OE_DATA}/{file}.json"));
         (id, [name, provider, region], url, "oe_outage")
+    });
+    let eos = EOS_REGIONS.iter().map(|&(region, name, provider, file)| {
+        let id = format!("eos-{region}");
+        // Address clients are keyed by region. Only the native feed owns Mykolaiv addresses.
+        let region = if region == "mykolaiv" {
+            "mykolaiv_eos"
+        } else {
+            region
+        };
+        (
+            id,
+            [name, provider, region],
+            format!("{EOS_DATA}/{file}.json"),
+            "oe_outage",
+        )
     });
     let source =
         |(id, [name, provider, region], url, adapter): (String, [&str; 3], String, &str)| Source {
@@ -256,7 +284,7 @@ pub fn builtin_sources() -> Vec<Source> {
             poll_interval: (adapter == "oe_outage").then_some(Interval::Int(PyInt::Small(300))),
             fetcher: (adapter != "dtek").then(|| "http".to_string()),
         };
-    pages.chain(oe).map(source).collect()
+    pages.chain(oe).chain(eos).map(source).collect()
 }
 
 /// `load_sources` (`sources.py:96`): the catalog file when `settings.sources_file` is set,

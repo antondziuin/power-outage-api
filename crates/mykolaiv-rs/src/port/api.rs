@@ -390,15 +390,15 @@ pub fn parse_at(html: &str, now: jiff::Timestamp) -> Result<Parsed, PyError> {
             .cmp(&b.parse().unwrap_or_default())
     });
 
-    let mut fact_data: IndexMap<String, IndexMap<String, IndexMap<String, &'static str>>> =
-        IndexMap::new();
+    // An explicit ENABLE outranks the POSSIBLE_OUTAGE overlay. Keep missing
+    // cells distinct from ENABLE until all series for the day have been read.
+    type Slots = IndexMap<String, Option<&'static str>>;
+    let mut fact_data: IndexMap<String, IndexMap<String, Slots>> = IndexMap::new();
     for schedule in rows(payload, "schedules")? {
         let from = datetime(schedule.get("from").unwrap_or(&NONE))?;
         let date_key = midnight(from.to_zone()?.local).to_string();
-        // A published day starts as "yes" everywhere: cells left out mean ENABLE.
         let day = fact_data.entry(date_key).or_insert_with(|| {
-            let slots: IndexMap<String, &'static str> =
-                windows.keys().map(|k| (k.clone(), "yes")).collect();
+            let slots: Slots = windows.keys().map(|k| (k.clone(), None)).collect();
             names
                 .keys()
                 .map(|code| (code.clone(), slots.clone()))
@@ -415,20 +415,26 @@ pub fn parse_at(html: &str, now: jiff::Timestamp) -> Result<Parsed, PyError> {
             let field = |name| cell.get(name).unwrap_or(&NONE);
             let group_id = id(field("outage_queue_id"))?;
             let slot_id = id(field("time_series_id"))?;
-            let kind = match cell.get("type") {
-                Some(PyValue::Str(kind)) => STATUS_TYPES.iter().find(|(k, _)| k == kind),
-                _ => None,
+            let unknown = || failure(format!("невідома комірка графіка {}", cell.repr()));
+            let hour = group_ids
+                .get(&group_id)
+                .and_then(|code| day.get_mut(code))
+                .and_then(|hours| hours.get_mut(slot_ids.get(&slot_id)?))
+                .ok_or_else(unknown)?;
+            let PyValue::Str(kind) = field("type") else {
+                return Err(unknown());
             };
-            let (Some(code), Some(slot), Some((_, status))) =
-                (group_ids.get(&group_id), slot_ids.get(&slot_id), kind)
-            else {
-                return Err(failure(format!("невідома комірка графіка {}", cell.repr())));
-            };
-            // SURE_OFF wins over later cells of the same day.
-            if let Some(hour) = day.get_mut(code).and_then(|hours| hours.get_mut(slot))
-                && *hour != "actual_off"
-            {
-                *hour = status;
+            if kind == "POSSIBLE_OUTAGE" {
+                hour.get_or_insert("maybe");
+            } else {
+                let (_, status) = STATUS_TYPES
+                    .iter()
+                    .find(|(k, _)| k == kind)
+                    .ok_or_else(unknown)?;
+                // SURE_OFF wins over later cells of the same day.
+                if *hour != Some("actual_off") {
+                    *hour = Some(status);
+                }
             }
         }
         if let Some(updated) = schedule.get("updated_at").filter(|v| v.truthy()) {
@@ -452,7 +458,12 @@ pub fn parse_at(html: &str, now: jiff::Timestamp) -> Result<Parsed, PyError> {
         .map(|(date, groups)| {
             let groups = groups
                 .into_iter()
-                .map(|(code, hours)| (code, dict(hours)))
+                .map(|(code, hours)| {
+                    let filled = hours
+                        .into_iter()
+                        .map(|(key, state)| (key, state.unwrap_or("yes")));
+                    (code, dict(filled))
+                })
                 .collect();
             (date, PyValue::Dict(groups))
         })
@@ -490,4 +501,64 @@ pub fn parse_at(html: &str, now: jiff::Timestamp) -> Result<Parsed, PyError> {
         fetched_at,
         snapshot,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn possible_outage_only_fills_unspecified_half_hours() {
+        let clock = |i: i32| format!("{:02}:{:02}:00", i / 2 % 24, i % 2 * 30);
+        let slots: Vec<_> = (1..=48)
+            .map(|i| json!({"id":i, "start":clock(i-1), "end":clock(i)}))
+            .collect();
+        let cell =
+            |slot, kind: &str| json!({"outage_queue_id":14,"time_series_id":slot,"type":kind});
+        let mut series = vec![
+            cell(1, "OFF"),
+            cell(2, "SURE_OFF"),
+            cell(3, "PROBABLY_OFF"),
+            cell(4, "ENABLE"),
+        ];
+        series.extend((1..=5).map(|i| cell(i, "POSSIBLE_OUTAGE")));
+        series.push(cell(48, "POSSIBLE_OUTAGE"));
+        let now = "2026-12-18T16:40:10Z".parse().unwrap();
+        let parse = |series: &[serde_json::Value]| {
+            parse_at(
+                &json!({
+                    "gpv":[{"id":14,"name":"1.1","type_id":3,"enabled":1}],
+                    "gav":[], "sgav":[], "time_series":slots,
+                    "schedules":[{"from":"2026-12-17T22:00:00Z","series":series}]
+                })
+                .to_string(),
+                now,
+            )
+        };
+        for _ in 0..2 {
+            let snap = parse(&series).unwrap().snapshot;
+            let day = snap.fact["data"]
+                .get("1797544800")
+                .unwrap()
+                .get("GPV1.1")
+                .unwrap();
+            let states = ["1", "2", "3", "4", "5", "6", "48"].map(|k| day.get(k).unwrap().py_str());
+            assert_eq!(
+                states,
+                [
+                    "planned_off",
+                    "actual_off",
+                    "maybe",
+                    "yes",
+                    "maybe",
+                    "yes",
+                    "maybe"
+                ]
+            );
+            series.reverse();
+        }
+        series.push(cell(1, "NEW_UNKNOWN_TYPE"));
+        assert!(parse(&series).is_err());
+    }
 }

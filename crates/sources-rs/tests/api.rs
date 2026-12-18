@@ -20,7 +20,7 @@ fn settings(vars: &[(&str, &str)]) -> Settings {
 fn builtin_sources_and_legacy_url_override() {
     let settings = settings(&[("DTEK_SOURCE_URL", "https://example.com/shutdowns")]);
     let sources = api::load_sources(&settings).expect("catalog");
-    assert_eq!(sources.len(), 18);
+    assert_eq!(sources.len(), 24);
     assert_eq!(sources["dtek-kyiv"].url, settings.source_url);
     assert_eq!(
         sources["dtek-odesa"].url,
@@ -43,7 +43,9 @@ fn builtin_sources_and_legacy_url_override() {
         .values()
         .filter(|s| s.adapter == "oe_outage")
         .collect();
-    assert_eq!(oe.len(), 12);
+    assert_eq!(oe.len(), 18);
+    assert_eq!(sources["mykolaiv"].region, "mykolaiv");
+    assert_eq!(sources["eos-mykolaiv"].region, "mykolaiv_eos");
     assert!(
         sources["oe-zhytomyr"]
             .url
