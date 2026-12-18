@@ -6,6 +6,10 @@ Standalone **Rust** HTTP, WebSocket, and MCP API server for Ukrainian power outa
 
 ## Architecture
 
+Use the operator feed for Mykolaiv notifications. Keep eos-mykolaiv and eos-kirovohrad for comparison. An aggregator can drop possible outages or report power when data is missing. An empty grid alone does not establish cancellation.
+
+To check the undated actual-gpv-graphs JSON response from [Kirovohradoblenergo](https://kiroe.com.ua/electricity-blackout), pipe it into `cargo run -p oe-outage-rs --features port-only --example kiroe_check`. The offline example validates 12 queues of 48 half-hours and preserves possible outages (10). It distinguishes unconfirmed_clear from no_data and never triggers notifications.
+
 This repository is a unified Cargo workspace containing two binaries and their supporting library crates:
 
 - **`apps/dtek-data-api`** — Pure-Rust HTTP/MCP/WebSocket API server (`core` mode by default):
