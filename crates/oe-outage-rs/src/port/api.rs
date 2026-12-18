@@ -314,11 +314,12 @@ pub fn parse_loaded(
     // (e.g. `lastUpdated=2026-12-08T22:02:22Z` -> `09.12.2026 00:02` Kyiv with `fact.update="09.12.2026 22:50"`).
     // Recover strictly when `fact.update` is a Kyiv local string on the same Kyiv day as `published`
     // and shifting back by exactly 1 day places it within 12 hours before `published` and not in the future.
-    if instant(&provider_updated) - now_at > FUTURE_TOLERANCE_US
+    // Use the publication clock to recognize the rollover: polling the same file later must
+    // not silently change its provider revision once the uncorrected timestamp approaches now.
+    if instant(&provider_updated) - published_at > FUTURE_TOLERANCE_US
         && text(Some(update)).is_some_and(|raw| !raw.contains('T') && !raw.contains('t'))
         && let Some(published_kyiv) = kyiv().astimezone(published)
-        && published_kyiv.local.0.div_euclid(DAY_US)
-            == provider_updated.local.0.div_euclid(DAY_US)
+        && published_kyiv.local.0.div_euclid(DAY_US) == provider_updated.local.0.div_euclid(DAY_US)
         && let Some(prev_local) = provider_updated.local.checked_add(-DAY_US)
     {
         let prev_day = kyiv().localize(prev_local);
@@ -643,12 +644,41 @@ mod tests {
             }
         })
         .to_string();
-        let now: jiff::Timestamp = "2026-12-09T07:05:00Z".parse().unwrap();
-        let snap = parse_payload(&payload, now, Some("Khmelnytskoblenerho")).unwrap();
+        for poll_time in [
+            "2026-12-09T07:05:00Z",
+            "2026-12-09T20:44:59Z",
+            "2026-12-09T20:45:00Z",
+            "2026-12-09T20:50:01Z",
+        ] {
+            let snap = parse_payload(
+                &payload,
+                poll_time.parse().unwrap(),
+                Some("Khmelnytskoblenerho"),
+            )
+            .unwrap();
+            assert_eq!(
+                snap.source_update,
+                PyValue::Str("2026-12-08T22:50:00+02:00".into()),
+                "{poll_time}"
+            );
+        }
+
+        // A genuine evening update near the time of publication keeps its stated day.
+        let evening = payload
+            .replace("2026-12-08T22:02:22.697Z", "2026-12-09T20:47:00Z")
+            .replace("09.12.2026 22:50", "09.12.2026 22:46");
+        let snap = parse_payload(
+            &evening,
+            "2026-12-09T20:48:00Z".parse().unwrap(),
+            Some("Khmelnytskoblenerho"),
+        )
+        .unwrap();
         assert_eq!(
             snap.source_update,
-            PyValue::Str("2026-12-08T22:50:00+02:00".into())
+            PyValue::Str("2026-12-09T22:46:00+02:00".into())
         );
+
+        let now: jiff::Timestamp = "2026-12-09T07:05:00Z".parse().unwrap();
 
         // Real future fact.update (e.g. midday +2h ahead of now/lastUpdated) MUST still fail.
         let midday_future = serde_json::json!({
