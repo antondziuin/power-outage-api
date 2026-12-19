@@ -502,15 +502,31 @@ function subscriptionAddress(subscription) {
   return [subscription.settlement, subscription.street, buildingLabel(subscription.building)].filter(Boolean).join(", ");
 }
 
+function addressUpdate(subscription, poll = "idle") {
+  const checked = subscription.last_checked_at || subscription.last_checked;
+  const age = checked ? `Оновлено ${fmtAgo(checked)}` : "";
+  if (poll === "running") return { dot: "is-load", text: "Перевіряємо адресу" };
+  if (!subscription.enabled && poll !== "queued") return { dot: "", text: "На паузі" };
+  if (subscription.update_status === "provider_backoff") {
+    const operator = state.source?.startsWith("dtek-") ? "ДТЕК" : "Постачальник";
+    return { dot: "is-wait", text: `${operator} тимчасово недоступний. Перевірку продовжимо автоматично` };
+  }
+  if (poll === "queued" || subscription.update_status === "provider_queue") {
+    return { dot: "is-wait", text: "У черзі на оновлення" };
+  }
+  if (subscription.last_error) return { dot: "is-err", text: "Не вдалося отримати дані цієї адреси" };
+  return age ? { dot: "is-ok", text: age } : { dot: "is-wait", text: "Очікуємо першої перевірки" };
+}
+
 function renderSubscriptionList() {
   $("#subscriptionList").innerHTML = state.subscriptions.map((subscription) => {
     const checked = subscription.last_checked_at || subscription.last_checked;
-    const dot = subscription.last_error ? "is-err" : subscription.enabled ? "is-ok" : "";
+    const { dot, text } = addressUpdate(subscription);
     return `<button type="button" class="subscription-item${subscription.id === state.subscriptionId ? " is-selected" : ""}" data-subscription="${esc(subscription.id)}" aria-pressed="${subscription.id === state.subscriptionId}">
       <span class="status-dot ${dot}" aria-hidden="true"></span>
       <span class="subscription-item__title">${esc(subscription.label || subscriptionAddress(subscription))}</span>
       ${subscription.label ? `<span class="subscription-item__meta">${esc(subscriptionAddress(subscription))}</span>` : ""}
-      <span class="subscription-item__meta${subscription.last_error ? " is-error" : ""}">${subscription.enabled ? "Відстежується" : "На паузі"} · ${checked ? `перевірено ${esc(fmtAgo(checked))}` : "ще не перевірено"}${subscription.last_error ? " · помилка оновлення" : ""}</span>
+      <span class="subscription-item__meta${dot === "is-err" ? " is-error" : ""}">${esc(text)}${checked && dot !== "is-ok" ? ` · дані за ${esc(fmtTime(checked))}` : ""}</span>
     </button>`;
   }).join("");
   $("#subscriptionsEmpty").textContent = state.subscriptions.length ? "" : "Підписок ще немає. Оберіть адресу та натисніть «Додати підписку».";
@@ -548,7 +564,7 @@ function detailSignature(detail, history) {
       .map(([key, day]) => [key, day.date ?? null, day.label ?? null])]);
   return JSON.stringify([detail.snapshot?.id ?? null, subscription.last_checked_at ?? null, subscription.enabled,
     subscription.last_error ?? null, subscription.label ?? null, history.events?.[0]?.id ?? history.events?.length ?? 0,
-    presence.status ?? null, detail.poll_status ?? "idle",
+    presence.status ?? null, detail.poll_status ?? "idle", subscription.update_status, detail.snapshot?.is_stale,
     [scheduleStatus.availability ?? null, scheduleStatus.reason ?? null, scheduleStatus.message ?? null], scheduleDays]);
 }
 
@@ -682,6 +698,7 @@ function renderSubscriptionDetail(detail, history) {
   const events = history.events || [];
   const checked = subscription.last_checked_at || subscription.last_checked;
   const catalogNote = catalogPresenceNote(detail.catalog_presence);
+  const update = addressUpdate(subscription, detail.poll_status);
   const pollPending = detail.poll_status === "queued" || detail.poll_status === "running";
   const pollLabel = detail.poll_status === "queued" ? "Перевірка в черзі…" : detail.poll_status === "running" ? "Перевіряємо…" : "Перевірити зараз";
   const clientParams = { settlement: subscription.settlement || "", street: subscription.street, building: subscription.building };
@@ -691,7 +708,7 @@ function renderSubscriptionDetail(detail, history) {
         <h3>${esc(subscription.label || address)}</h3>${subscription.label ? `<span class="muted">${esc(address)}</span>` : ""}
         <p class="subscription-detail__meta">
           <span class="badge ${subscription.enabled ? "badge--ok" : ""}">${subscription.enabled ? "Відстежується автоматично" : "Відстеження призупинено"}</span>
-          <span>остання перевірка: ${esc(fmtTime(checked))}</span>
+          <span>${checked ? `Оновлено ${esc(fmtAgo(checked))} · ${esc(fmtTime(checked))}` : "Ще немає оновлень"}</span>
         </p>
       </div>
       <div class="subscription-actions">
@@ -701,10 +718,10 @@ function renderSubscriptionDetail(detail, history) {
         <button class="btn btn--sm btn--danger" type="button" data-address-action="archive" data-id="${esc(subscription.id)}">Архівувати</button>
       </div>
     </div>
-    ${pollPending ? '<p class="alert alert--info" role="status">Перевірка адреси триває. Показано останні збережені дані; результат з’явиться автоматично.</p>' : ""}
+    ${update.dot && update.dot !== "is-ok" ? `<p class="alert alert--${update.dot === "is-err" ? "danger" : "info"}" role="status">${esc(update.text)}.${snapshot ? " Показано збережені дані." : ""}</p>` : ""}
+    ${update.dot === "is-err" ? `<details class="small"><summary>Деталі помилки</summary>${esc(subscription.last_error)}</details>` : ""}
     ${catalogNote ? `<p class="alert alert--info" data-catalog-presence="${esc(detail.catalog_presence.status)}">${esc(catalogNote)}</p>` : ""}
-    ${subscription.last_error ? `<p class="alert alert--danger">Не вдалося оновити адресу: ${esc(subscription.last_error)}. Показано останні збережені дані.</p>` : ""}
-    ${snapshot?.is_stale && !subscription.last_error ? '<p class="alert alert--warn">Дані можуть бути застарілими. Перевірте дату останнього оновлення.</p>' : ""}
+    ${snapshot?.is_stale && (!update.dot || update.dot === "is-ok") ? '<p class="alert alert--warn">Дані можуть бути застарілими. Перевірте дату останнього оновлення.</p>' : ""}
     ${current.address_available === false ? '<p class="alert alert--danger">Постачальник не повернув даних про цей будинок. Раніше збережену інформацію можна переглянути в історії.</p>' : ""}
     ${current.building_scope === "street" ? '<p class="alert alert--info">Постачальник надав спільні дані для всієї вулиці.</p>' : ""}
     ${current.schedule_applicable === false ? '<p class="alert alert--warn">За поточними даними постачальника графік для цієї адреси може не застосовуватися. Перевірте повідомлення про відключення нижче.</p>' : ""}
@@ -2167,7 +2184,15 @@ function sourceTitle(sourceId) {
   return found ? `${found.name} (${found.id})` : sourceId;
 }
 
-function renderProviderLogsSummary(summary) {
+function reserveAddressStats(items) {
+  const retries = items.filter(item => item.operation === "address_lookup" && item.attempt === "2/2");
+  if (!retries.length) return "";
+  const ok = retries.filter(item => item.status === "ok").length;
+  const seconds = retries.reduce((sum, item) => sum + (Number(item.duration_ms) || 0), 0) / 1000;
+  return `<span class="badge">Резервні перевірки адрес у показаних записах · ${ok} з ${retries.length} успішні · разом ${seconds.toFixed(1)} с</span>`;
+}
+
+function renderProviderLogsSummary(summary, items) {
   const box = $("#logsSummary");
   if (!box) return;
   if (!summary || !summary.total) {
@@ -2182,6 +2207,7 @@ function renderProviderLogsSummary(summary) {
     `<span class="badge">Прямий канал: ${esc(summary.direct_count)}</span>`,
     `<span class="badge">Через проксі: ${esc(summary.proxy_count)} (OK: ${esc(summary.proxy_ok_count)}, збоїв: ${esc(summary.proxy_error_count)})</span>`,
     summary.fallback_count ? `<span class="badge">Резерв: ${esc(summary.fallback_count)}</span>` : "",
+    reserveAddressStats(items),
   ].filter(Boolean).join(" ");
 }
 
@@ -2293,8 +2319,8 @@ async function loadProviderLogs({ silent = false } = {}) {
   try {
     const data = await getJSON("/api/admin/proxy/logs", params);
     if (request !== state.logsRequest) return;
-    renderProviderLogsSummary(data.summary);
     const items = data.logs || [];
+    renderProviderLogsSummary(data.summary, items);
     empty.hidden = items.length > 0;
     empty.textContent = items.length ? "" : "За вибраними фільтрами записів немає.";
     table.innerHTML = items.length

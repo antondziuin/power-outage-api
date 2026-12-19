@@ -189,6 +189,7 @@ a.brand:hover { color: inherit; }
   background: var(--line-strong);
 }
 .status-dot.is-ok, .brand__dot.is-ok { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+.status-dot.is-wait { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
 .status-dot.is-err, .brand__dot.is-err { background: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
 .status-dot.is-load, .brand__dot.is-load { background: var(--accent); animation: pulse 1s infinite; }
 @keyframes pulse { 50% { opacity: .3; } }

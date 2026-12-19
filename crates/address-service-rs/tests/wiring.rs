@@ -56,6 +56,10 @@ fn settings() -> Settings {
 type Lookup = KyivGroupLookup<NoHttp>;
 
 fn service(path: &Path) -> (Arc<AddressService>, Arc<Lookup>, Arc<Database>) {
+    service_with_env(path, Env::default())
+}
+
+fn service_with_env(path: &Path, env: Env) -> (Arc<AddressService>, Arc<Lookup>, Arc<Database>) {
     let db = Arc::new(Database::open(path.join("dtek.db"), "dtek-kyiv").expect("database"));
     let sources: IndexMap<_, _> = sources_rs::port::api::builtin_sources()
         .into_iter()
@@ -77,7 +81,7 @@ fn service(path: &Path) -> (Arc<AddressService>, Arc<Lookup>, Arc<Database>) {
             ..ProviderClients::default()
         }),
         group_lookup: Arc::clone(&lookup) as Arc<dyn address_service_rs::port::api::GroupResolver>,
-        env: Env::default(),
+        env,
         integration_env: integration_db_rs::port::api::Env::default(),
     };
     let service = AddressService::new(parent, settings(), parts).expect("service");
@@ -235,6 +239,7 @@ struct ScriptedClient {
     raw: std::sync::Mutex<PyValue>,
     context: PyValue,
     lookups: std::sync::atomic::AtomicUsize,
+    offline: std::sync::atomic::AtomicBool,
 }
 
 impl ScriptedClient {
@@ -269,6 +274,7 @@ impl ScriptedClient {
             raw: std::sync::Mutex::new(raw),
             context,
             lookups: std::sync::atomic::AtomicUsize::new(0),
+            offline: std::sync::atomic::AtomicBool::new(false),
         }
     }
 }
@@ -326,6 +332,14 @@ impl AddressClient for ScriptedClient {
     > {
         self.lookups
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if self.offline.load(std::sync::atomic::Ordering::SeqCst) {
+            return Box::pin(async {
+                Err(address_service_rs::port::api::Error::new(
+                    "FetchError",
+                    "HTTP 503",
+                ))
+            });
+        }
         let raw = self.raw.lock().expect("raw").clone();
         let context = self.context.clone();
         let request_data = PyValue::List(vec![
@@ -524,6 +538,88 @@ fn subscriptions_only_f1_f2_f3_and_f5_blocking_offload_work_on_multi_thread_runt
         let _ = svc.poll_once().await.expect("poll_once");
         svc.maintain_feed_once(true).await.expect("maintain_feed_once");
         svc.stop().await.expect("stop");
+        db.close();
+    });
+    drop(runtime);
+    let _ = std::fs::remove_dir_all(&path);
+}
+
+#[test]
+fn provider_pause_and_gradual_recovery_share_the_manual_and_automatic_budget() {
+    use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+    let path = folder("recovery");
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("runtime");
+    runtime.block_on(async {
+        let time = Arc::new(AtomicU64::new(1000));
+        let clock = time.clone();
+        let timer = time.clone();
+        let env = Env {
+            clock: Arc::new(move || clock.load(SeqCst) as f64),
+            sleep: Arc::new(move |seconds| {
+                timer.fetch_add(seconds as u64, SeqCst);
+                Box::pin(async {})
+            }),
+            ..Env::default()
+        };
+        let (svc, _, db) = service_with_env(&path, env);
+        let mut cfg = settings();
+        cfg.address_min_delay = 1.0;
+        cfg.address_refresh_interval = 0.0;
+        cfg.retry_backoff_max = 300.0;
+        cfg.group_lookup_enabled = false;
+        cfg.street_sweep_enabled = false;
+        svc.set_settings(cfg);
+        let id = "dtek-kyiv";
+        let street = "вул. А";
+        let client = Arc::new(ScriptedClient::new(street, &["1"], "GPV2.1"));
+        svc.set_client(id, client.clone());
+        let catalog = db_rs::port::api::Catalog::normalize(&PyValue::Dict(IndexMap::from([
+            (
+                "streets".into(),
+                PyValue::List(vec![PyValue::Str(street.into())]),
+            ),
+            (
+                "address_catalog".into(),
+                PyValue::List(vec![PyValue::Str(street.into())]),
+            ),
+        ])))
+        .expect("catalog");
+        svc.parent
+            .database(id)
+            .unwrap()
+            .save_catalog(&catalog, None)
+            .unwrap();
+        svc.store(id)
+            .unwrap()
+            .upsert_subscription("", street, "1", "", true)
+            .unwrap();
+        client.offline.store(true, SeqCst);
+        for (step, pause) in [60, 120, 240, 300, 300].into_iter().enumerate() {
+            svc.poll_once().await.unwrap();
+            assert_eq!(svc.paused_for(id), pause as f64);
+            assert_eq!(svc.paused_for("dtek-kyiv-oblast"), 0.0);
+            time.fetch_add(pause - 1, SeqCst);
+            let _ = svc.refresh_subscription(id, 1).await;
+            svc.poll_once().await.unwrap();
+            assert_eq!(client.lookups.load(SeqCst), step + 1);
+            assert_eq!(svc.paused_for(id), 1.0);
+            time.fetch_add(1, SeqCst);
+        }
+        client.offline.store(false, SeqCst);
+        svc.poll_once().await.unwrap();
+        for delay in [10, 10, 10, 5, 5, 5, 5, 5, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1] {
+            let start = time.load(SeqCst);
+            svc.refresh_subscription(id, 1)
+                .await
+                .expect("successful refresh");
+            assert_eq!(time.load(SeqCst) - start, delay);
+        }
+        assert_eq!(client.lookups.load(SeqCst), 25);
+        svc.stop().await.unwrap();
         db.close();
     });
     drop(runtime);

@@ -537,6 +537,13 @@ impl AddressService {
         Ok(record)
     }
 
+    pub(super) fn require_provider_ready(&self, source_id: &str) -> Result<(), Error> {
+        if self.paused_for(source_id) > 0.0 {
+            return Err(Error::temporary(super::poll::DEFERRED, "provider_backoff"));
+        }
+        Ok(())
+    }
+
     async fn lookup_fetch(
         &self,
         source_id: &str,
@@ -585,6 +592,7 @@ impl AddressService {
                 .insert("checked_now".into(), PyValue::Bool(false));
             return Ok(Fetch::Cached(record));
         }
+        self.require_provider_ready(source_id)?;
         let next = self
             .st()
             .next_request
@@ -1835,6 +1843,7 @@ impl AddressService {
         let last_checked = field(&subscription, "last_checked_at")?.clone();
         subscription.insert("last_checked".into(), last_checked.clone());
         let last_error = field(&subscription, "last_error")?.clone();
+        Self::annotate_deferred(&mut subscription, self.paused_for(source_id) > 0.0);
         let snapshot = match store.latest_address_snapshot(subscription_id)? {
             Some(mut snapshot) => {
                 let state = field(&snapshot, "state")?;
@@ -1981,6 +1990,9 @@ impl AddressService {
             if paused_for > 0.0 {
                 reason_code = Some("provider_backoff");
                 reason = "Перевірки джерела відкладено після збою постачальника.";
+            } else if health.last_error == Some(super::poll::DEFERRED) {
+                reason_code = Some("provider_queue");
+                reason = "Адреса в черзі на оновлення.";
             } else if !py_ops::is_str(status, "current") {
                 (reason_code, reason) = if error.contains("будинку тимчасово відсутні або неповні")
                 {

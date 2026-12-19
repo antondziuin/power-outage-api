@@ -9,7 +9,8 @@ use rusqlite::types::Value as Cell;
 const ARCHIVED: &str = "Підписку архівовано";
 const HOUSE_MISSING: &str =
     "Дані будинку тимчасово відсутні або неповні; очікуємо наступну перевірку";
-const DEFERRED: &str = "Постачальник тимчасово не відповідає; перевірку адреси відкладено";
+pub(super) const DEFERRED: &str =
+    "Постачальник тимчасово не відповідає; перевірку адреси відкладено";
 const COVERED_SQL: &str = "SELECT 1 FROM address_subscriptions WHERE source_id=? AND settlement=?
                 AND street=? AND enabled=1 AND archived=0 LIMIT 1";
 const ALL_STREETS_SQL: &str = "SELECT source_id,settlement,street FROM address_street_heads
@@ -196,7 +197,18 @@ impl AddressService {
         let mut finally = Finally(self, key, first);
         let outcome = async {
             let lock = self.source_lock(source_id)?;
-            let _guard = lock.lock().await;
+            let _guard = loop {
+                let guard = lock.lock().await;
+                if !self.st().manual_pending.contains_key(key) {
+                    return Ok(());
+                }
+                let wait = self.paused_for(source_id);
+                if wait == 0.0 {
+                    break guard;
+                }
+                drop(guard);
+                (self.env.loop_sleep)(wait).await;
+            };
             finally.2 = self.st().manual_pending.get(key).cloned();
             let Some(requested) = finally.2.clone().filter(|r| !lock_set(r).is_empty()) else {
                 return Ok(());
@@ -281,6 +293,7 @@ impl AddressService {
         subscriptions: Vec<Record>,
         forced: BTreeSet<i64>,
     ) -> Result<Dict, Error> {
+        self.require_provider_ready(source_id)?;
         let key = (
             source_id.to_string(),
             settlement.to_string(),
@@ -911,10 +924,18 @@ impl AddressService {
         let settings = self.settings();
         self.integration_store
             .expire_states(settings.integration_state_max_age_seconds, 1000)?;
+        self.polling_plan_for(None)
+    }
+
+    fn polling_plan_for(&self, only: Option<&str>) -> Result<IndexMap<String, Streets>, Error> {
+        let settings = self.settings();
         let mut grouped: IndexMap<String, Streets> = IndexMap::new();
         let sources = self.parent.sources();
         for (source_id, source) in &sources {
-            if !source.enabled || !self.supported(source_id)? {
+            if only.is_some_and(|id| id != source_id)
+                || !source.enabled
+                || !self.supported(source_id)?
+            {
                 continue;
             }
             for subscription in self.store(source_id)?.subscriptions(false)? {
@@ -930,6 +951,9 @@ impl AddressService {
         }
         if !settings.address_subscriptions_only {
             for watch in self.integration_store.watched_streets()? {
+                if only.is_some_and(|id| id != watch.source_id) {
+                    continue;
+                }
                 let enabled = sources.get(&watch.source_id).is_some_and(|s| s.enabled);
                 if enabled && self.supported(&watch.source_id)? {
                     let streets = grouped.entry(watch.source_id.clone()).or_default();
@@ -970,7 +994,7 @@ impl AddressService {
 
     /// `_maintain_journal(source_ids)`: a failure does not stop polling. Offloaded off Tokio
     /// workers via `run_store_work` because zlib dictionary training is CPU- and SQLite-heavy.
-    async fn maintain_journal(&self, source_ids: &[String]) {
+    pub(super) async fn maintain_journal(&self, source_ids: &[String]) {
         let ids = source_ids.to_vec();
         let outcome = self
             .run_store_work(move |service| {
@@ -985,6 +1009,22 @@ impl AddressService {
                 "Не вдалося оновити словники стиснення журналу інтеграцій",
             );
         }
+    }
+
+    pub(super) async fn poll_region(&self, source_id: &str) -> Result<(), Error> {
+        if !self.parent.source(source_id)?.enabled || !self.supported(source_id)? {
+            return Ok(());
+        }
+        let id = source_id.to_string();
+        let mut plan = self
+            .run_store_work(move |svc| svc.polling_plan_for(Some(&id)))
+            .await?;
+        if let Some(streets) = plan.shift_remove(source_id) {
+            self.poll_source(source_id, &streets).await?;
+        } else {
+            self.sync_regional(source_id, &IndexMap::new()).await?;
+        }
+        Ok(())
     }
 
     async fn poll_source(

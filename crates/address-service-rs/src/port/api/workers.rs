@@ -16,17 +16,68 @@ fn fnv(hash: &mut u64, bytes: &[u8]) {
 }
 
 impl AddressService {
-    /// `_loop()`: `poll_once` every `address_poll_interval` seconds.
+    // The parent task owns all futures, so stop() cancels every region together.
     async fn poll_loop(self: Arc<Self>) {
         if !self.settings().poll_on_startup {
             (self.env.loop_sleep)(self.settings().address_poll_interval).await;
         }
+        let sources = self.parent.sources();
+        let workers = sources.keys().map(|id| self.region_loop(id));
+        futures::future::join(futures::future::join_all(workers), self.poll_maintenance()).await;
+    }
+
+    async fn region_loop(&self, source_id: &str) {
         loop {
-            if let Err(e) = self.poll_once().await {
+            let started = self.clock();
+            let result = self.poll_region(source_id).await;
+            let settings = self.settings();
+            let mut wait = settings.address_poll_interval;
+            if let Err(e) = result {
                 if !e.is_exception() {
                     return;
                 }
-                self.log(log::Level::Error, "Не вдалося виконати адресне опитування");
+                self.log(
+                    log::Level::Error,
+                    &format!("[{source_id}] Не вдалося виконати адресне опитування"),
+                );
+            } else {
+                // Keep regional changes flowing during long pauses. Wake at the
+                // probe deadline even when a failed request took most of a pass.
+                let pause = self.paused_for(source_id);
+                if pause > 0.0 {
+                    wait = wait.min(pause);
+                } else if settings.address_refresh_interval > 0.0 {
+                    wait = wait.min(
+                        (settings.address_refresh_interval - (self.clock() - started)).max(1.0),
+                    );
+                }
+            }
+            (self.env.loop_sleep)(wait).await;
+        }
+    }
+
+    async fn poll_maintenance(&self) {
+        loop {
+            let result = self
+                .run_store_work(|svc| {
+                    let settings = svc.settings();
+                    svc.integration_store
+                        .expire_states(settings.integration_state_max_age_seconds, 1000)?;
+                    svc.integration_store
+                        .prune_events(settings.integration_event_retention_days)?;
+                    let mut enabled = Vec::new();
+                    for (id, source) in svc.parent.sources() {
+                        if source.enabled && svc.supported(&id)? {
+                            enabled.push(id);
+                        }
+                    }
+                    Ok(enabled)
+                })
+                .await;
+            match result {
+                Ok(enabled) => self.maintain_journal(&enabled).await,
+                Err(e) if !e.is_exception() => return,
+                Err(_) => self.log(log::Level::Error, "Не вдалося обслужити журнал адрес"),
             }
             (self.env.loop_sleep)(self.settings().address_poll_interval).await;
         }

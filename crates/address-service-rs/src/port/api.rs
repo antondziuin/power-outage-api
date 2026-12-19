@@ -413,6 +413,7 @@ pub(crate) struct State {
     pub memberships: HashMap<String, Arc<CatalogMembership>>,
     pub next_request: HashMap<String, f64>,
     pub paused: HashMap<String, (f64, f64)>,
+    recovery: HashMap<String, u8>,
     pub pause_errors: HashMap<String, String>,
     pub regional_seen: HashMap<String, Option<i64>>,
     pub regional_cache: HashMap<String, (catalog::Version, Arc<Dict>)>,
@@ -728,6 +729,19 @@ impl AddressService {
         self.run_blocking_store(work).await
     }
 
+    /// Deferred rows from older releases must remain distinguishable from failed attempts.
+    pub fn annotate_deferred(subscription: &mut Dict, paused: bool) {
+        if matches!(subscription.get("last_error"), Some(PyValue::Str(text)) if text == poll::DEFERRED)
+        {
+            let status = if paused {
+                "provider_backoff"
+            } else {
+                "provider_queue"
+            };
+            subscription.insert("update_status".into(), s(status));
+        }
+    }
+
     /// `_paused_for(source_id)`.
     pub fn paused_for(&self, source_id: &str) -> f64 {
         let paused = self.st().paused.get(source_id).copied();
@@ -738,6 +752,7 @@ impl AddressService {
         let maximum = self.settings().retry_backoff_max;
         let delay = {
             let mut st = self.st();
+            st.recovery.remove(source_id);
             let previous = st.paused.get(source_id).copied();
             let delay = maximum.min(previous.map_or(PROVIDER_BACKOFF_START, |p| p.1 * 2.0));
             st.paused
@@ -759,7 +774,25 @@ impl AddressService {
         let resumed = {
             let mut st = self.st();
             st.pause_errors.remove(source_id);
-            st.paused.remove(source_id).is_some()
+            let probe = st.paused.remove(source_id).is_some();
+            if probe {
+                st.recovery.insert(source_id.to_string(), 0);
+            }
+            if let Some(step) = st.recovery.get_mut(source_id) {
+                let delay = match *step {
+                    0..=2 => 10.0,
+                    3..=7 => 5.0,
+                    _ => 2.0,
+                };
+                *step += 1;
+                if *step == 18 {
+                    st.recovery.remove(source_id);
+                }
+                // Pace already reserved the regular minimum interval on lookup completion.
+                let next = st.next_request.entry(source_id.to_string()).or_default();
+                *next = next.max(self.clock() + delay);
+            }
+            probe
         };
         if resumed {
             self.log(

@@ -287,9 +287,11 @@ pub fn subscriptions(
         .subscriptions(include_archived || archived)
         .map_err(store_error)?;
     let supported = supported(manager, source)?;
+    let paused = manager.paused_for(source) > 0.0;
     let items: Vec<PyValue> = items
         .into_iter()
         .map(|mut item| {
+            AddressService::annotate_deferred(&mut item, paused);
             let checked = get(&item, "last_checked_at").clone();
             item.insert("last_checked".into(), checked);
             PyValue::Dict(item)
