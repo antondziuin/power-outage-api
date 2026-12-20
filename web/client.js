@@ -384,8 +384,6 @@ function clientFallbackSchedule(fallback, state) {
   if (!fallback || (state?.lines || []).some((line) => typeof line.group === "string" && line.group.trim())) return "";
   const groups = (Array.isArray(fallback.groups) ? fallback.groups : []).filter((group) => typeof group === "string" && group.trim());
   if (!groups.length) return "";
-  const groupSource = typeof fallback.group_source?.name === "string" ? fallback.group_source.name : "резервне джерело";
-  const scheduleSource = typeof fallback.schedule_source?.name === "string" ? fallback.schedule_source.name : "";
   const message = typeof fallback.message === "string" ? fallback.message : "";
   const showGrid = fallback.display_schedule === true && state?.schedule_applicable !== false;
   const lines = Array.isArray(fallback.lines) ? fallback.lines : [];
@@ -398,10 +396,9 @@ function clientFallbackSchedule(fallback, state) {
   }).join("") : "";
   return `<section class="client-section"><div class="card client-fallback">
     <h3>Черга потребує підтвердження ДТЕК</h3>
-    <p>${esc(groups.join(", "))} · джерело черги: ${esc(groupSource)}</p>
+    <p>${esc(groups.join(", "))}</p>
     ${message ? `<p class="alert alert--info">${esc(message)}</p>` : ""}
     <p class="small muted">Довідкова черга не підтверджує стан електропостачання будинку. Час відключення чи відновлення за нею не прогнозуємо.</p>
-    ${scheduleSource ? `<p class="small muted">Джерело графіка: ${esc(scheduleSource)}</p>` : ""}
     ${graphs}
   </div></section>`;
 }
@@ -437,7 +434,6 @@ function clientRenderResult(detail) {
         <p class="result-status__meta">${esc(tracking)} · остання перевірка: ${esc(fmtShortTime(subscription.last_checked_at || subscription.last_checked))}</p>
         ${dataNote ? `<p class="result-status__error">${esc(dataNote)}</p>` : subscription.last_error || snapshot?.is_stale ? `<p class="result-status__error">Показано останні збережені дані. ${esc(subscription.last_error || "Інформація може бути застарілою.")}</p>` : ""}
         ${scheduleNote ? `<p class="alert alert--info">${esc(scheduleNote)}</p>` : ""}
-        ${state.schedule_source?.kind === "fallback" ? '<p class="alert alert--info">Графік черги отримано з резервного джерела outage-data-ua. Статус будинку — з останньої перевірки ДТЕК.</p>' : ""}
       </div>
     </div>
     <section class="client-section">

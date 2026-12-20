@@ -448,11 +448,9 @@ function tgRenderFallbackSchedule(fallback, state) {
   if (!groups.length) return null;
   const box = tgNode("section", null, "tg-line tg-fallback");
   box.append(tgNode("h4", "Черга потребує підтвердження ДТЕК"));
-  const groupSource = typeof fallback.group_source?.name === "string" ? fallback.group_source.name : "резервне джерело";
-  box.append(tgNode("p", `${groups.join(", ")} · джерело черги: ${groupSource}`, "small"));
+  box.append(tgNode("p", groups.join(", "), "small"));
   if (typeof fallback.message === "string" && fallback.message) box.append(tgNode("p", fallback.message, "alert alert--info"));
   box.append(tgNode("p", "Довідкова черга не підтверджує стан електропостачання будинку. Час відключення чи відновлення за нею не прогнозуємо.", "small muted"));
-  if (typeof fallback.schedule_source?.name === "string") box.append(tgNode("p", `Джерело графіка: ${fallback.schedule_source.name}`, "small muted"));
   if (fallback.display_schedule === true && state?.schedule_applicable !== false) {
     for (const line of Array.isArray(fallback.lines) ? fallback.lines : []) {
       const schedule = line.schedule || {};
@@ -511,7 +509,6 @@ function tgRenderSubscriptions() {
     if (subscription.state?.summary) card.append(tgNode("p", subscription.state.summary, "small"));
     const scheduleNote = tgScheduleNote(subscription.state);
     if (scheduleNote) card.append(tgNode("p", scheduleNote, "alert alert--info"));
-    if (subscription.state?.schedule_source?.kind === "fallback") card.append(tgNode("p", "Графік черги отримано з резервного джерела outage-data-ua. Статус будинку — з останньої перевірки ДТЕК.", "alert alert--info"));
     if (subscription.last_checked_at || subscription.observed_at) card.append(tgNode("p", `Перевірено: ${fmtTime(subscription.last_checked_at || subscription.observed_at)}`, "tg-address-meta"));
     for (const line of subscription.state?.lines || []) card.append(tgRenderLine(line, tgScheduleAvailable(subscription.state)));
     const fallbackSchedule = tgRenderFallbackSchedule(subscription.schedule_fallback, subscription.state);
