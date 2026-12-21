@@ -104,6 +104,20 @@ pub fn protection_body(value: &PyValue) -> bool {
     MARKERS.iter().any(|m| body.contains(m))
 }
 
+fn address_http_error(status: &str) -> ProxyError {
+    let mut error = fetch_error(format!(
+        "Адресний запит постачальника не вдався (HTTP {status})"
+    ));
+    error.status_code = status.parse().ok();
+    error
+}
+
+// Respect explicit refusals and throttling. Let the regional scheduler
+// back off instead of immediately repeating the request on another route.
+fn may_retry_address(error: &ProxyError) -> bool {
+    !matches!(error.status_code, Some(401 | 403 | 429))
+}
+
 /// `status in {0, 400, 403, 502}` of a transport error's status (an unhashable one raises).
 fn invalidating_status(status: &PyValue) -> Result<bool, ProxyError> {
     match status {
@@ -829,9 +843,7 @@ impl<F: AddressFetcher> Inner<F> {
                 let status = status.unwrap_or(PyValue::Int(PyInt::Small(0)));
                 invalidate = invalidating_status(&status)?;
                 let status = status.py_str();
-                return Err(fetch_error(format!(
-                    "Адресний запит постачальника не вдався (HTTP {status})"
-                )));
+                return Err(address_http_error(&status));
             }
             let (Some(raw), Some(context @ PyValue::Dict(_))) =
                 (packet.get("raw"), packet.get("context"))
@@ -956,7 +968,8 @@ impl<F: AddressFetcher> Inner<F> {
             Ok(found) => found,
             Err(primary) => {
                 let (was_using_proxy, active_proxy) = self.request_proxy();
-                let can_proxy = proxy_fallback && !was_using_proxy;
+                let retry_allowed = may_retry_address(&primary);
+                let can_proxy = retry_allowed && proxy_fallback && !was_using_proxy;
                 self.record(Rec {
                     channel: if was_using_proxy { "proxy" } else { "direct" },
                     proxy_server: active_proxy,
@@ -971,7 +984,7 @@ impl<F: AddressFetcher> Inner<F> {
                     ..rec("address_lookup", target, started)
                 });
                 if !can_proxy {
-                    if allow_proxy && self.fetcher.has_proxyhub_fallback() {
+                    if retry_allowed && allow_proxy && self.fetcher.has_proxyhub_fallback() {
                         let hub_started = self.perf();
                         match self.lookup_via_proxyhub(&mut st, args).await {
                             Ok((found, false)) => {
@@ -1159,5 +1172,22 @@ impl<F: AddressFetcher> Inner<F> {
             }
         }
         Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::*;
+
+    #[test]
+    fn denied_address_checks_propagate_to_the_regional_breaker() {
+        for status in ["401", "403", "429"] {
+            let error = address_http_error(status);
+            assert!(!may_retry_address(&error));
+            assert!(is_fetch_error(&error));
+        }
+        for status in ["0", "502", "503"] {
+            assert!(may_retry_address(&address_http_error(status)));
+        }
     }
 }

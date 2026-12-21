@@ -601,6 +601,31 @@ fn provider_pause_and_gradual_recovery_share_the_manual_and_automatic_budget() {
         for (step, pause) in [60, 120, 240, 300, 300].into_iter().enumerate() {
             svc.poll_once().await.unwrap();
             assert_eq!(svc.paused_for(id), pause as f64);
+            for (error, deferred) in [
+                (
+                    "Постачальник тимчасово не відповідає; перевірку адреси відкладено",
+                    true,
+                ),
+                ("Адресний запит постачальника не вдався (HTTP 403)", false),
+            ] {
+                let health = address_service_rs::port::api::Health {
+                    enabled: true,
+                    archived: false,
+                    last_error: Some(error),
+                    connection: None,
+                };
+                let status = svc
+                    .polling_health(id, "", street, &IndexMap::new(), &health)
+                    .unwrap();
+                assert_eq!(
+                    status["reason_code"],
+                    PyValue::Str("provider_backoff".into())
+                );
+                assert_eq!(
+                    status.get("check_deferred").is_some_and(PyValue::truthy),
+                    deferred
+                );
+            }
             assert_eq!(svc.paused_for("dtek-kyiv-oblast"), 0.0);
             time.fetch_add(pause - 1, SeqCst);
             let _ = svc.refresh_subscription(id, 1).await;

@@ -2057,7 +2057,7 @@ impl AddressService {
             Some(seconds) => s(&self.iso_after(seconds)?),
             None => PyValue::Null,
         };
-        Ok(dict([
+        let mut result = dict([
             ("reason_code", opt_s(reason_code)),
             ("reason", s(reason)),
             ("last_attempt_at", attempted.unwrap_or(PyValue::Null)),
@@ -2066,7 +2066,13 @@ impl AddressService {
                 "retry_after_seconds",
                 retry_after.map_or(PyValue::Null, PyValue::Float),
             ),
-        ]))
+        ]);
+        // A source-wide pause can overlap a failed lookup. Only a street we
+        // actually deferred qualifies for the longer notification grace period.
+        if health.enabled && !health.archived && health.last_error == Some(super::poll::DEFERRED) {
+            result.insert("check_deferred".into(), PyValue::Bool(true));
+        }
+        Ok(result)
     }
 
     /// `_poll_status(source_id, subscription)`.
