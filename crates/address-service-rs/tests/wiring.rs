@@ -240,6 +240,7 @@ struct ScriptedClient {
     context: PyValue,
     lookups: std::sync::atomic::AtomicUsize,
     offline: std::sync::atomic::AtomicBool,
+    refusal: std::sync::atomic::AtomicBool,
 }
 
 impl ScriptedClient {
@@ -275,6 +276,7 @@ impl ScriptedClient {
             context,
             lookups: std::sync::atomic::AtomicUsize::new(0),
             offline: std::sync::atomic::AtomicBool::new(false),
+            refusal: std::sync::atomic::AtomicBool::new(false),
         }
     }
 }
@@ -332,6 +334,13 @@ impl AddressClient for ScriptedClient {
     > {
         self.lookups
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if self.refusal.load(std::sync::atomic::Ordering::SeqCst) {
+            return Box::pin(async {
+                let mut e = address_service_rs::port::api::Error::new("FetchError", "HTTP 403");
+                e.kind = Some("http_refusal");
+                Err(e)
+            });
+        }
         if self.offline.load(std::sync::atomic::Ordering::SeqCst) {
             return Box::pin(async {
                 Err(address_service_rs::port::api::Error::new(
@@ -575,28 +584,7 @@ fn provider_pause_and_gradual_recovery_share_the_manual_and_automatic_budget() {
         svc.set_settings(cfg);
         let id = "dtek-kyiv";
         let street = "вул. А";
-        let client = Arc::new(ScriptedClient::new(street, &["1"], "GPV2.1"));
-        svc.set_client(id, client.clone());
-        let catalog = db_rs::port::api::Catalog::normalize(&PyValue::Dict(IndexMap::from([
-            (
-                "streets".into(),
-                PyValue::List(vec![PyValue::Str(street.into())]),
-            ),
-            (
-                "address_catalog".into(),
-                PyValue::List(vec![PyValue::Str(street.into())]),
-            ),
-        ])))
-        .expect("catalog");
-        svc.parent
-            .database(id)
-            .unwrap()
-            .save_catalog(&catalog, None)
-            .unwrap();
-        svc.store(id)
-            .unwrap()
-            .upsert_subscription("", street, "1", "", true)
-            .unwrap();
+        let client = add_street(&svc, id, street);
         client.offline.store(true, SeqCst);
         for (step, pause) in [60, 120, 240, 300, 300].into_iter().enumerate() {
             svc.poll_once().await.unwrap();
@@ -648,5 +636,77 @@ fn provider_pause_and_gradual_recovery_share_the_manual_and_automatic_budget() {
         db.close();
     });
     drop(runtime);
+    let _ = std::fs::remove_dir_all(&path);
+}
+
+fn add_street(svc: &AddressService, id: &str, street: &str) -> Arc<ScriptedClient> {
+    let client = Arc::new(ScriptedClient::new(street, &["1"], "GPV2.1"));
+    svc.set_client(id, client.clone());
+    let catalog = db_rs::port::api::Catalog::normalize(&PyValue::Dict(IndexMap::from([
+        (
+            "streets".into(),
+            PyValue::List(vec![PyValue::Str(street.into())]),
+        ),
+        (
+            "address_catalog".into(),
+            PyValue::List(vec![PyValue::Str(street.into())]),
+        ),
+    ])))
+    .expect("catalog");
+    svc.parent
+        .database(id)
+        .unwrap()
+        .save_catalog(&catalog, None)
+        .unwrap();
+    svc.store(id)
+        .unwrap()
+        .upsert_subscription("", street, "1", "", true)
+        .unwrap();
+    client
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn repeated_refusals_add_half_a_second_to_recovery_only_after_an_hour() {
+    use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+    let path = folder("adaptive");
+    let time = Arc::new(AtomicU64::new(0));
+    let clock = time.clone();
+    let timer = time.clone();
+    let env = Env {
+        clock: Arc::new(move || clock.load(SeqCst) as f64 / 1000.0),
+        sleep: Arc::new(move |seconds| {
+            timer.fetch_add((seconds * 1000.0).round() as u64, SeqCst);
+            Box::pin(async {})
+        }),
+        ..Env::default()
+    };
+    let (svc, _, db) = service_with_env(&path, env);
+    let mut cfg = settings();
+    cfg.street_sweep_enabled = false;
+    cfg.group_lookup_enabled = false;
+    cfg.address_refresh_interval = 300.0;
+    svc.set_settings(cfg);
+    let id = "dtek-kyiv";
+    let client = add_street(&svc, id, "вул. А");
+    svc.poll_once().await.unwrap();
+    for i in 1..=40 {
+        time.store(i * 90_000, SeqCst);
+        client.refusal.store(i % 5 == 4, SeqCst);
+        let _ = svc.refresh_subscription(id, 1).await;
+        if i % 5 == 4 {
+            assert_eq!(svc.paused_for(id), 60.0);
+        }
+        if i == 35 || i == 40 {
+            svc.refresh_subscription(id, 1).await.unwrap();
+            assert_eq!(
+                time.load(SeqCst) - i * 90_000,
+                if i == 35 { 10_000 } else { 10_500 }
+            );
+        }
+    }
+    assert_eq!(client.lookups.load(SeqCst), 43);
+    svc.stop().await.unwrap();
+    db.close();
+    drop(svc);
     let _ = std::fs::remove_dir_all(&path);
 }

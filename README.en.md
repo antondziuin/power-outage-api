@@ -93,6 +93,10 @@ DTEK_WORKER_TOKEN=<secret> \
 
 See [`.env.example`](.env.example) for the complete list of required worker switches and optional integrations.
 
+### Address polling intervals
+
+Each source with active streets tracks the last hour independently. If HTTP 403 or 429 responses occur in at least three of four quarter-hour periods including the latest, and account for at least 5% of 40 or more responses, the service raises the delay by one step. At 1% or less it lowers the delay. The adjustment changes at most once per hour and is capped at five seconds or less based on the number of scheduled streets. Sampling starts over after a restart.
+
 ## Deployment Templates
 
 Example production templates are provided under `deploy/`:

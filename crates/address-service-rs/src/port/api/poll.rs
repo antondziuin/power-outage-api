@@ -882,6 +882,7 @@ impl AddressService {
         let mut detached = 0;
         for (source_id, source) in self.parent.sources() {
             if source.enabled && self.supported(&source_id)? && !grouped.contains_key(&source_id) {
+                self.pace_plan(&source_id, 0);
                 detached += self.sync_regional(&source_id, &IndexMap::new()).await?;
             }
         }
@@ -1022,6 +1023,7 @@ impl AddressService {
         if let Some(streets) = plan.shift_remove(source_id) {
             self.poll_source(source_id, &streets).await?;
         } else {
+            self.pace_plan(source_id, 0);
             self.sync_regional(source_id, &IndexMap::new()).await?;
         }
         Ok(())
@@ -1033,6 +1035,7 @@ impl AddressService {
         streets: &Streets,
     ) -> Result<(Vec<PyValue>, i64, i64), Error> {
         let (mut results, mut recomputed, mut deferred) = (Vec::new(), 0, 0);
+        self.pace_plan(source_id, streets.len());
         for ((settlement, street), subscriptions) in streets {
             recomputed += self.sync_regional(source_id, streets).await?;
             let lock = self.source_lock(source_id)?;

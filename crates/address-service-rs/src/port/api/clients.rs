@@ -187,7 +187,11 @@ pub fn class_name(class: &str) -> &'static str {
 }
 
 fn proxy_error(e: proxy_rs::port::api::ProxyError) -> Error {
-    Error::new(class_name(&e.class), e.message)
+    let mut error = Error::new(class_name(&e.class), e.message);
+    if matches!(e.status_code, Some(403 | 429)) {
+        error.kind = Some("http_refusal");
+    }
+    error
 }
 
 fn timestamp(at: SystemTime) -> jiff::Timestamp {
@@ -311,5 +315,22 @@ where
 
     fn settings(&self) -> [Option<Arc<Settings>>; 2] {
         [Some(Self::settings(self)), self.fetcher().settings()]
+    }
+}
+
+#[cfg(test)]
+mod refusal_tests {
+    use super::*;
+
+    #[test]
+    fn classify_by_http_status_not_address_or_error_text() {
+        for code in [None, Some(401), Some(403), Some(429), Some(503)] {
+            let mut error = proxy_rs::port::api::ProxyError::new("FetchError", "403");
+            error.status_code = code;
+            assert_eq!(
+                proxy_error(error).kind == Some("http_refusal"),
+                matches!(code, Some(403 | 429))
+            );
+        }
     }
 }

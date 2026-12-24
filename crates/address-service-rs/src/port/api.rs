@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, Weak};
 
 mod catalog;
 mod clients;
+mod pacing;
 mod poll;
 mod street;
 mod sweeps;
@@ -414,6 +415,7 @@ pub(crate) struct State {
     pub next_request: HashMap<String, f64>,
     pub paused: HashMap<String, (f64, f64)>,
     recovery: HashMap<String, u8>,
+    pacing: HashMap<String, pacing::Pacing>,
     pub pause_errors: HashMap<String, String>,
     pub regional_seen: HashMap<String, Option<i64>>,
     pub regional_cache: HashMap<String, (catalog::Version, Arc<Dict>)>,

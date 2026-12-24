@@ -498,7 +498,6 @@ impl AddressService {
             }
             Err(e) => return Err(e),
         };
-        self.resume(source_id);
         if let Some(fresh) = client.take_fresh_catalog() {
             let sid = source_id.to_string();
             self.run_store_work(move |service| service.adopt_catalog(&sid, &fresh))
@@ -610,7 +609,7 @@ impl AddressService {
                 self.0.st().next_request.insert(self.1.to_string(), at);
             }
         }
-        let _pace = Pace(self, source_id);
+        let pace = Pace(self, source_id);
         let client = self.client(source_id)?;
         let options = LookupOptions {
             allow_proxy: lookup.allow_proxy,
@@ -618,8 +617,18 @@ impl AddressService {
         };
         let answer = self
             .bounded(source_id, client.lookup(settlement, street, options))
-            .await?;
-        Ok(Fetch::Answer(client, Arc::new(answer)))
+            .await;
+        drop(pace);
+        if answer.is_ok() {
+            self.resume(source_id);
+        }
+        let sample = match &answer {
+            Ok(_) => Some(false),
+            Err(e) if e.kind == Some("http_refusal") => Some(true),
+            _ => None,
+        };
+        self.pace_result(source_id, if lookup.trip_breaker { sample } else { None });
+        Ok(Fetch::Answer(client, Arc::new(answer?)))
     }
 
     /// `_lookup_cached_street(...)`.
