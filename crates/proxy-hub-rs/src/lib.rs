@@ -3,6 +3,7 @@
 pub mod bridge;
 pub mod client;
 pub mod config;
+pub mod mobile;
 pub mod store;
 pub mod transport;
 

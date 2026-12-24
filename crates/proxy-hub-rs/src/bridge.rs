@@ -256,7 +256,13 @@ async fn handle_client(
     if method.eq_ignore_ascii_case("CONNECT") {
         let (host, port) = parse_host_port(target, 443)
             .ok_or_else(|| format!("invalid CONNECT target: {target}"))?;
-        let upstream = open_tunnel(&active, &host, port, &verify).await;
+        let mut upstream = open_tunnel(&active, &host, port, &verify).await;
+        if matches!(active.route, UpstreamRoute::StaticHttp(_))
+            && upstream.as_ref().is_err_and(crate::mobile::unavailable)
+            && let Some(conn) = crate::mobile::fallback(&host, port).await
+        {
+            upstream = Ok(conn);
+        }
         match upstream {
             Ok(conn) => {
                 client
@@ -419,7 +425,17 @@ async fn relay_tls_with_blackhole_retry(
                     "CONNECT {host}:{port}: TLS ClientHello silent/closed before ServerHello; retrying fresh upstream tunnel ({}/{TLS_HANDSHAKE_MAX_ATTEMPTS})",
                     attempt + 1
                 );
-                match open_tunnel(active, host, port, verify).await {
+                // Only the first retry of a silent TLS handshake may use a phone.
+                let phone = if attempt == 1 {
+                    crate::mobile::fallback(host, port).await
+                } else {
+                    None
+                };
+                match if let Some(conn) = phone {
+                    Ok(conn)
+                } else {
+                    open_tunnel(active, host, port, verify).await
+                } {
                     Ok(conn) => conn.into_parts(),
                     Err(e) => {
                         log::debug!(

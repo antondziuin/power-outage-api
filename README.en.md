@@ -97,6 +97,10 @@ See [`.env.example`](.env.example) for the complete list of required worker swit
 
 Each source with active streets tracks the last hour independently. If HTTP 403 or 429 responses occur in at least three of four quarter-hour periods including the latest, and account for at least 5% of 40 or more responses, the service raises the delay by one step. At 1% or less it lowers the delay. The adjustment changes at most once per hour and is capped at five seconds or less based on the number of scheduled streets. Sampling starts over after a restart.
 
+### Optional relay
+
+On Unix, set `POWER_MOBILE_SOCKET` to an absolute path to a separate trusted relay socket. The feature is off by default. Before sending an HTTP request, the bridge can try the relay for allowlisted hosts on port 443. HTTP 403 and 429 responses are never replayed through the relay. Administrators can see daily usage in the workers view.
+
 ## Deployment Templates
 
 Example production templates are provided under `deploy/`:

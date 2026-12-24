@@ -2045,6 +2045,26 @@ function renderWorkerCard(w) {
   </article>`;
 }
 
+function renderMobileRelays(mobile) {
+  const panel = $("#mobileRelays");
+  if (!panel) return;
+  panel.hidden = !mobile;
+  if (!mobile) return;
+  const devices = $("#mobileDevices");
+  const expanded = new Set(Array.from(devices.querySelectorAll("details[open]"), node => node.dataset.phone));
+  const bytes = n => esc(fmtBytesCompact(Number(n) || 0));
+  devices.innerHTML = (mobile.devices || []).map(d => {
+    const status = d.busy ? "Зайнятий" : d.online ? "Онлайн" : d.allowed ? "Офлайн" : "Доступ відкликано";
+    const rows = Object.entries(d.days || {}).sort(([a], [b]) => b.localeCompare(a)).map(([day, v]) =>
+      `<tr><td>${esc(day)}</td><td>${bytes(v.rx)}</td><td>${bytes(v.tx)}</td><td>${bytes(v.mobile)}</td></tr>`).join("");
+    return `<details data-phone="${esc(d.id)}" ${expanded.has(d.id) ? "open" : ""}>
+      <summary><span class="badge ${d.online ? "badge--ok" : ""}">${status}</span> ${esc(d.id)}
+      · За весь час ↓ ${bytes(d.rx)} ↑ ${bytes(d.tx)} · Power API ${bytes(d.mobile)}</summary>
+      <table><thead><tr><th>Дата</th><th>Отримано</th><th>Передано</th><th>З них Power API</th></tr></thead>
+      <tbody>${rows}</tbody></table></details>`;
+  }).join("") || (mobile.available ? "Телефони ще не підключено." : "Сервіс мобільних проксі недоступний.");
+}
+
 async function loadWorkers({ silent = false } = {}) {
   const summary = $("#workersSummary");
   const empty = $("#workersEmpty");
@@ -2068,6 +2088,7 @@ async function loadWorkers({ silent = false } = {}) {
       m.total_rejected_pressure ? `<span class="badge badge--warn">Відхилено (RAM/Swap): ${esc(fmtCount(m.total_rejected_pressure))}</span>` : "",
     ].filter(Boolean).join(" ");
 
+    renderMobileRelays(data.mobile);
     const workers = data.workers || [];
     if (!workers.length) {
       empty.hidden = false;

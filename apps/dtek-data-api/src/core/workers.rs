@@ -363,7 +363,10 @@ pub async fn handle_admin(
         return Some(match method {
             "GET" => {
                 let local_running = module.service.browsers.is_running().await;
-                let data = module.worker_coordinator.status_json(local_running);
+                let mut data = module.worker_coordinator.status_json(local_running);
+                if let Some(status) = proxy_hub_rs::mobile::status().await {
+                    data["mobile"] = status;
+                }
                 json_answer(200, &data)
             }
             _ => json_answer(405, &json!({ "detail": "Method Not Allowed" })),
