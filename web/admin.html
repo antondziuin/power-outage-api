@@ -62,7 +62,7 @@
       <button class="tab" type="button" role="tab" id="tab-changes" aria-controls="panel-changes" aria-selected="false" tabindex="-1" data-tab="changes">Історія змін</button>
       <button class="tab" type="button" role="tab" id="tab-raw" aria-controls="panel-raw" aria-selected="false" tabindex="-1" data-tab="raw">Знімок даних</button>
       <button class="tab" type="button" role="tab" id="tab-proxy" aria-controls="panel-proxy" aria-selected="false" tabindex="-1" data-tab="proxy">Проксі</button>
-      <button class="tab" type="button" role="tab" id="tab-workers" aria-controls="panel-workers" aria-selected="false" tabindex="-1" data-tab="workers">Воркери</button>
+      <button class="tab" type="button" role="tab" id="tab-workers" aria-controls="panel-workers" aria-selected="false" tabindex="-1" data-tab="workers">Воркери й телефони</button>
       <button class="tab" type="button" role="tab" id="tab-logs" aria-controls="panel-logs" aria-selected="false" tabindex="-1" data-tab="logs">Логи запитів</button>
     </div>
     <span class="tabs__links">
@@ -524,10 +524,36 @@
     </div>
     <div id="workersSummary" class="legend"></div>
     <p id="workersEmpty" class="muted">Завантаження стану воркерів…</p>
-    <section id="mobileRelays" hidden>
-      <h3>Мобільні проксі</h3>
-      <p class="muted small">Трафік проксі на телефоні, включно з локальними клієнтами. Дні за UTC.</p>
-      <div id="mobileDevices"></div>
+    <section id="mobileRelays" hidden aria-labelledby="mobileTitle">
+      <div class="panel__head">
+        <div>
+          <h3 id="mobileTitle">Телефони · Power Relay</h3>
+          <p class="panel__lead">Попросіть власника натиснути «Увімкнути» в Power Relay. Перед підтвердженням звірте код із телефона.</p>
+        </div>
+        <button id="mobileAdd" type="button" class="btn btn--sm btn--primary">Додати за кодом</button>
+      </div>
+      <div id="mobileSummary" class="legend"></div>
+      <div id="mobileDevices" class="workers-grid"></div>
+      <p class="muted small">Мережа показує шлях до ДТЕК. Зв’язок із Power API завжди через Wi-Fi. Статистика за UTC оновлюється після синхронізації з телефоном.</p>
+      <dialog id="mobileDialog" class="card" aria-labelledby="mobileActionTitle">
+        <form id="mobileForm" class="worker-card">
+          <h3 id="mobileActionTitle">Додати телефон</h3>
+          <label class="field"><span>Код із Power Relay</span>
+            <input class="input mono" id="mobileCode" required maxlength="20" pattern="[0-9a-fA-F]{20}" autocomplete="off" spellcheck="false" title="20 символів від 0 до 9 та від a до f">
+          </label>
+          <div id="mobileNameWrap">
+            <label class="field"><span>Назва для адміністратора (необов’язково)</span>
+              <input class="input" id="mobileName" maxlength="40" autocomplete="off" placeholder="Наприклад, телефон на кухні">
+            </label>
+          </div>
+          <p id="mobileHint" class="muted small"></p>
+          <p id="mobileError" class="alert alert--danger small" role="alert" hidden></p>
+          <div class="worker-card__actions">
+            <button type="submit" id="mobileConfirm" class="btn btn--primary">Підтвердити</button>
+            <button type="button" id="mobileCancel" class="btn">Скасувати</button>
+          </div>
+        </form>
+      </dialog>
     </section>
     <div id="workersList" class="workers-grid"></div>
   </section>
@@ -636,6 +662,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="common.js?v=4"></script>
-<script src="app.js?v=17"></script>
+<script src="app.js?v=18"></script>
 </body>
 </html>

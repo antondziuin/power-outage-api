@@ -101,6 +101,8 @@ Each source with active streets tracks the last hour independently. If HTTP 403 
 
 On Unix, set `POWER_MOBILE_SOCKET` to an absolute path to a separate trusted relay socket. The feature is off by default. Before sending an HTTP request, the bridge can try the relay for allowlisted hosts on port 443. HTTP 403 and 429 responses are never replayed through the relay. Administrators can see daily usage in the workers view.
 
+In the workers and phones tab, an administrator can approve requests, add a device by code, rename it or revoke access. The view shows the selected provider network and daily usage for each phone. Management requires a compatible relay supporting `MANAGE` on its private socket.
+
 ## Deployment Templates
 
 Example production templates are provided under `deploy/`:

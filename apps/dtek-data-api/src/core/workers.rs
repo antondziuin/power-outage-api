@@ -373,6 +373,28 @@ pub async fn handle_admin(
         });
     }
 
+    if path == "/api/admin/workers/mobile" {
+        if method != "POST" {
+            return Some(json_answer(405, &json!({ "detail": "Method Not Allowed" })));
+        }
+        let status = proxy_hub_rs::mobile::manage(body).await;
+        return Some(match status {
+            200 => json_answer(200, &json!({"ok":true})),
+            422 => json_answer(
+                422,
+                &json!({"detail":"Перевірте код, назву та дію для телефона"}),
+            ),
+            409 => json_answer(
+                409,
+                &json!({"detail":"Стан телефона змінився. Оновіть список"}),
+            ),
+            _ => json_answer(
+                503,
+                &json!({"detail":"Служба телефонів недоступна. Перевірте стан перед повтором"}),
+            ),
+        });
+    }
+
     if let Some(rest) = path.strip_prefix("/api/admin/workers/")
         && let Some(worker_id) = rest.strip_suffix("/state")
         && !worker_id.is_empty()

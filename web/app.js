@@ -2045,24 +2045,142 @@ function renderWorkerCard(w) {
   </article>`;
 }
 
+let mobileRows = [];
 function renderMobileRelays(mobile) {
   const panel = $("#mobileRelays");
   if (!panel) return;
   panel.hidden = !mobile;
   if (!mobile) return;
+  const available = !!mobile.available;
   const devices = $("#mobileDevices");
-  const expanded = new Set(Array.from(devices.querySelectorAll("details[open]"), node => node.dataset.phone));
+  const summary = $("#mobileSummary");
+  $("#mobileAdd").disabled = !available;
+  if (!available) {
+    summary.textContent = "Служба телефонів недоступна. Спробуйте оновити стан.";
+    devices.replaceChildren();
+    mobileRows = [];
+    return;
+  }
+  const rank = d => d.pending ? 0 : d.online ? 1 : d.allowed ? 2 : 3;
+  mobileRows = [...(mobile.devices || [])].sort((a, b) => rank(a) - rank(b));
+  const pending = mobileRows.filter(d => d.pending).length;
+  const online = mobileRows.filter(d => d.online).length;
+  const ready = mobileRows.filter(d => d.online && d.network && !d.busy).length;
+  summary.innerHTML = `<span class="badge ${pending ? "badge--warn" : ""}">Заявки · ${pending}</span>
+    <span class="badge">Онлайн · ${online}</span><span class="badge badge--ok">Готові · ${ready}</span>`;
+  if (!mobileRows.length) {
+    devices.textContent = "Заявок і підключених телефонів поки немає.";
+    return;
+  }
+
+  const dayKey = new Date().toISOString().slice(0, 10);
   const bytes = n => esc(fmtBytesCompact(Number(n) || 0));
-  devices.innerHTML = (mobile.devices || []).map(d => {
-    const status = d.busy ? "Зайнятий" : d.online ? "Онлайн" : d.allowed ? "Офлайн" : "Доступ відкликано";
-    const rows = Object.entries(d.days || {}).sort(([a], [b]) => b.localeCompare(a)).map(([day, v]) =>
-      `<tr><td>${esc(day)}</td><td>${bytes(v.rx)}</td><td>${bytes(v.tx)}</td><td>${bytes(v.mobile)}</td></tr>`).join("");
-    return `<details data-phone="${esc(d.id)}" ${expanded.has(d.id) ? "open" : ""}>
-      <summary><span class="badge ${d.online ? "badge--ok" : ""}">${status}</span> ${esc(d.id)}
-      · За весь час ↓ ${bytes(d.rx)} ↑ ${bytes(d.tx)} · Power API ${bytes(d.mobile)}</summary>
-      <table><thead><tr><th>Дата</th><th>Отримано</th><th>Передано</th><th>З них Power API</th></tr></thead>
-      <tbody>${rows}</tbody></table></details>`;
-  }).join("") || (mobile.available ? "Телефони ще не підключено." : "Сервіс мобільних проксі недоступний.");
+  const traffic = v => Number(v?.mobile || 0) + Number(v?.wifi || 0);
+  const stamp = n => n ? esc(new Date(n * 1000).toLocaleString("uk-UA")) : "—";
+  const action = (key, title, kind = "") =>
+    `<button type="button" class="btn btn--sm ${kind}" data-phone-action="${key}">${title}</button>`;
+  const cards = new Map([...devices.querySelectorAll("article[data-phone]")].map(c => [c.dataset.phone, c]));
+  const ordered = mobileRows.map(d => {
+    const network = d.network === "WIFI" ? "Wi-Fi" : d.network === "CELL" ? "Мобільна мережа" : "";
+    const status = d.pending ? "Нова заявка" : !d.allowed ? "Доступ закрито" : !d.online ?
+      (d.last_seen ? "Офлайн" : "Чекаємо підключення") : d.busy ? "Передає дані" : network ? "Готовий" : "Онлайн · очікує";
+    const route = network || (d.route === "SAME" ? "Збіг IP з основним проксі" :
+      d.route === "UNKNOWN" ? "IP ще не перевірено" : "Мережа ще не вибрана");
+    const days = Object.entries(d.days || {}).sort(([a], [b]) => b.localeCompare(a));
+    const month = days.reduce((sum, [k, v]) => sum + (k.startsWith(dayKey.slice(0, 7)) ? traffic(v) : 0), 0);
+    const daily = days.map(([day, v]) =>
+      `<tr><td>${esc(day)}</td><td>${bytes(v.wifi)}</td><td>${bytes(v.mobile)}</td><td>${bytes(v.rx)}</td><td>${bytes(v.tx)}</td></tr>`).join("");
+    const label = d.name || d.id;
+    const html = `<div class="worker-card__head">
+        <div class="worker-card__title"><h3>${esc(label)}</h3>
+          <span class="badge ${d.pending ? "badge--warn" : d.online ? "badge--ok" : ""}">${status}</span>
+          ${d.online ? `<span class="badge badge--accent">${route}</span>` : ""}</div>
+        ${d.name ? `<code class="worker-card__meta">${esc(d.id)}</code>` : ""}
+      </div>
+      ${d.pending ? `<div class="worker-card__meta">Остання заявка · ${stamp(d.requested_at)}</div>` : `
+        <div class="worker-card__meta">${d.online ? "Підключено з" : "Останній зв’язок"} · ${stamp(d.last_seen)}</div>
+        <dl class="address-status__facts sweep-stats">
+          <div><dt>Сьогодні</dt><dd>${bytes(traffic(d.days?.[dayKey]))}</dd></div>
+          <div><dt>За місяць</dt><dd>${bytes(month)}</dd></div>
+          <div><dt>Усього для Power API</dt><dd>${bytes(traffic(d))}</dd></div>
+          <div><dt>Wi-Fi</dt><dd>${bytes(d.wifi)}</dd></div>
+          <div><dt>Мобільна мережа</dt><dd>${bytes(d.mobile)}</dd></div>
+          <div><dt>З’єднань із відповіддю</dt><dd>${esc(fmtCount(d.answers || 0))}</dd></div>
+        </dl>
+        <details><summary>За днями · ${days.length}</summary>
+          ${daily ? `<div class="scroll"><table class="grid grid--simple">
+            <thead><tr><th>Дата</th><th>Wi-Fi</th><th>Мобільна</th><th>Усі ↓</th><th>Усі ↑</th></tr></thead>
+            <tbody>${daily}</tbody></table></div>
+            <p class="muted small">Перші дві колонки трафіку — для Power API. Усі ↓ та ↑ враховують мобільні дані застосунку разом із локальним проксі.</p>` : '<p class="muted small">Телефон ще не передав статистику.</p>'}
+        </details>`}
+      <div class="worker-card__actions">
+        ${d.allowed ? action("rename", "Змінити назву") : action("allow", d.pending ? "Підтвердити" : "Відновити доступ", "btn--primary")}
+        ${d.allowed || d.pending ? action("revoke", d.pending ? "Відхилити" : "Відкликати доступ", "btn--danger") : ""}
+      </div>`;
+    const card = cards.get(d.id) || document.createElement("article");
+    if (card.rendered !== html) {
+      const open = card.querySelector("details")?.open;
+      card.className = "card worker-card";
+      card.dataset.phone = d.id;
+      card.innerHTML = html;
+      card.rendered = html;
+      if (open && card.querySelector("details")) card.querySelector("details").open = true;
+    }
+    return card;
+  });
+  if (ordered.length !== devices.children.length || ordered.some((c, i) => devices.children[i] !== c)) {
+    devices.replaceChildren(...ordered);
+  }
+}
+
+function editMobile(action, device) {
+  const dialog = $("#mobileDialog");
+  const revoke = action === "revoke";
+  const rename = action === "rename";
+  $("#mobileForm").dataset.action = action;
+  $("#mobileActionTitle").textContent = revoke ? (device.pending ? "Відхилити заявку?" : "Відкликати доступ?") :
+    rename ? "Назва телефона" : "Підключити телефон";
+  $("#mobileCode").value = device?.id || "";
+  $("#mobileCode").readOnly = !!device;
+  $("#mobileName").value = device?.name || "";
+  $("#mobileNameWrap").hidden = revoke;
+  $("#mobileHint").textContent = revoke ? "Доступ буде закрито одразу. Історія збережеться." :
+    rename ? "Назву бачитимуть лише адміністратори." :
+    "Звірте код із власником. Телефон повторить спробу протягом 5 хвилин.";
+  $("#mobileError").hidden = true;
+  const ok = $("#mobileConfirm");
+  ok.textContent = revoke ? (device.pending ? "Відхилити" : "Відкликати") : rename ? "Зберегти" : "Підтвердити";
+  ok.className = revoke ? "btn btn--danger" : "btn btn--primary";
+  dialog.showModal();
+  (revoke ? $("#mobileCancel") : device ? $("#mobileName") : $("#mobileCode")).focus();
+}
+
+async function saveMobile(event) {
+  event.preventDefault();
+  const dialog = $("#mobileDialog");
+  const action = $("#mobileForm").dataset.action;
+  const id = $("#mobileCode").value.trim().toLowerCase();
+  const name = $("#mobileName").value.trim();
+  const ok = $("#mobileConfirm");
+  if (ok.disabled) return;
+  ok.disabled = true;
+  $("#mobileCancel").disabled = true;
+  $("#mobileError").hidden = true;
+  try {
+    await getJSON("/api/admin/workers/mobile", null, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, action, name }),
+    });
+    dialog.close();
+    toast(action === "revoke" ? "Доступ закрито" : action === "rename" ? "Назву збережено" : "Телефон підтверджено");
+    await loadWorkers({ silent: true });
+  } catch (err) {
+    $("#mobileError").textContent = err.name === "AbortError" ? "Перевірте стан телефона перед повтором." : err.message;
+    $("#mobileError").hidden = false;
+  } finally {
+    ok.disabled = false;
+    $("#mobileCancel").disabled = false;
+  }
 }
 
 async function loadWorkers({ silent = false } = {}) {
@@ -3323,6 +3441,18 @@ function initControls() {
   $("#proxyPoolAddForm").addEventListener("submit", addProxyPoolCandidate);
   $("#proxyPoolImportForm").addEventListener("submit", importProxyPool);
   $("#proxyPoolTable").addEventListener("click", proxyPoolAction);
+  $("#mobileAdd")?.addEventListener("click", () => editMobile("allow"));
+  $("#mobileDevices")?.addEventListener("click", event => {
+    const btn = event.target.closest("[data-phone-action]");
+    if (!btn) return;
+    const device = mobileRows.find(d => d.id === btn.closest("[data-phone]").dataset.phone);
+    if (device) editMobile(btn.dataset.phoneAction, device);
+  });
+  $("#mobileForm")?.addEventListener("submit", saveMobile);
+  $("#mobileDialog")?.addEventListener("cancel", event => {
+    if ($("#mobileConfirm").disabled) event.preventDefault();
+  });
+  $("#mobileCancel")?.addEventListener("click", () => $("#mobileDialog").close());
   $("#workersReloadBtn")?.addEventListener("click", () => loadWorkers());
   $("#workersList")?.addEventListener("click", workerListAction);
   $("#workersList")?.addEventListener("submit", workerLimitsSubmit);
